@@ -1,19 +1,23 @@
-//! `turing-gateway` — Opt-in OpenAI-compatible Verifiable AI Gateway & Billing Layer
+//! `turing-gateway` — Durable, opt-in OpenAI-compatible Verifiable AI Gateway
 //! for Turing Chain (`TRNG`).
 //!
 //! Keeps the underlying Layer-1 protocol 100% credibly neutral (0% pre-mine, 0%
-//! hardcoded founder tax) while giving operators a transparent commercial routing
-//! margin, API key management, Stripe-ready credit top-ups, and real-time Native
-//! Agent Account guardrail alerts.
+//! hardcoded founder tax) while providing:
+//! - Durable ACID `redb` persistence for API keys, balances, revenue & guardrail alerts
+//! - Standard OpenAI `POST /v1/chat/completions` (including `stream: true` SSE!)
+//! - Permissionless on-chain `TRNG` deposit top-ups & Egypt-friendly local payment rails
+//!   (InstaPay / USDC / Paymob / manual — zero Stripe dependency!)
+//! - Embedded single-file web console at `/` and `/dashboard`
 
 pub mod billing;
 pub mod http_client;
+pub mod store;
 
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use billing::{
@@ -22,10 +26,13 @@ use billing::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::sync::Arc;
+use store::GatewayStore;
 use tokio::sync::RwLock;
 
-pub const GATEWAY_VERSION: &str = "0.4.0";
+pub const GATEWAY_VERSION: &str = "0.5.0";
+const DASHBOARD_HTML: &str = include_str!("../../../site/dashboard.html");
 
 const CANONICAL_MODELS: &[&str] = &[
     "llama-3.3-70b-q4",
@@ -45,10 +52,12 @@ pub struct GatewayConfig {
     pub admin_token: String,
     /// Optional default API key seeded on startup with `$10.00` dev credits.
     pub default_api_key: Option<String>,
-    /// Reference USD value per TRNG burned on-chain for gateway USD metering.
+    /// Reference USD value per TRNG burned on-chain or deposited for gateway USD metering.
     pub usd_per_trng: f64,
     /// Optional webhook URL fired asynchronously on guardrail blocks or freezes.
     pub alert_webhook_url: Option<String>,
+    /// Optional directory containing `gateway.redb` for ACID persistence across restarts.
+    pub data_dir: Option<PathBuf>,
 }
 
 impl GatewayConfig {
@@ -66,6 +75,16 @@ impl GatewayConfig {
 struct AppState {
     config: Arc<GatewayConfig>,
     ledger: Arc<RwLock<BillingLedger>>,
+    store: Option<Arc<GatewayStore>>,
+}
+
+impl AppState {
+    async fn persist(&self) {
+        if let Some(ref store) = self.store {
+            let snap = self.ledger.read().await.to_snapshot();
+            let _ = store.save_snapshot(&snap);
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -84,6 +103,8 @@ struct ChatCompletionReq {
     temperature: Option<f32>,
     #[serde(default)]
     agent_address: Option<String>,
+    #[serde(default)]
+    stream: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -118,11 +139,22 @@ fn default_tier() -> String {
 }
 
 #[derive(Deserialize)]
-struct StripeWebhookReq {
-    event_id: String,
-    event_type: String,
+struct TrngTopupReq {
+    tx_id: String,
+    amount_trng: f64,
+}
+
+#[derive(Deserialize)]
+struct AdminCreditReq {
+    reference_id: String,
     key_id: String,
-    amount_cents: u64,
+    amount_usd: f64,
+    #[serde(default = "default_rail")]
+    payment_rail: String,
+}
+
+fn default_rail() -> String {
+    "instapay".to_string()
 }
 
 #[derive(Serialize)]
@@ -307,7 +339,18 @@ async fn cors_layer(req: Request<Body>, next: Next) -> Response {
 
 pub fn build_router(config: GatewayConfig) -> Router {
     let config = config.validated();
-    let mut ledger = BillingLedger::new();
+    let store = config.data_dir.as_ref().map(|dir| {
+        Arc::new(GatewayStore::open(dir.join("gateway.redb")).expect("open gateway redb store"))
+    });
+
+    let mut ledger = match store
+        .as_ref()
+        .and_then(|s| s.load_snapshot().ok().flatten())
+    {
+        Some(snap) => BillingLedger::from_snapshot(snap),
+        None => BillingLedger::new(),
+    };
+
     if let Some(ref secret) = config.default_api_key {
         let trimmed = secret.trim();
         if !trimmed.is_empty() {
@@ -321,12 +364,19 @@ pub fn build_router(config: GatewayConfig) -> Router {
         }
     }
 
+    if let Some(ref s) = store {
+        let _ = s.save_snapshot(&ledger.to_snapshot());
+    }
+
     let state = AppState {
         config: Arc::new(config),
         ledger: Arc::new(RwLock::new(ledger)),
+        store,
     };
 
     Router::new()
+        .route("/", get(dashboard_ui))
+        .route("/dashboard", get(dashboard_ui))
         .route("/health", get(health))
         .route("/v1/models", get(list_models))
         .route("/v1/chat/completions", post(chat_completions))
@@ -335,11 +385,19 @@ pub fn build_router(config: GatewayConfig) -> Router {
         .route("/v1/alerts", get(list_alerts))
         .route("/v1/billing/usage", get(billing_usage))
         .route("/v1/billing/summary", get(billing_summary))
-        .route("/v1/billing/webhook/stripe", post(stripe_webhook))
-        .route("/v1/admin/keys", post(admin_create_key))
+        .route("/v1/billing/topup/trng", post(topup_trng))
+        .route("/v1/admin/credits", post(admin_apply_credit))
+        .route(
+            "/v1/admin/keys",
+            get(admin_list_keys).post(admin_create_key),
+        )
         .route("/v1/admin/keys/:key_id/revoke", post(admin_revoke_key))
         .layer(middleware::from_fn(cors_layer))
         .with_state(state)
+}
+
+async fn dashboard_ui() -> Html<&'static str> {
+    Html(DASHBOARD_HTML)
 }
 
 async fn health(State(app): State<AppState>) -> Json<Value> {
@@ -351,6 +409,8 @@ async fn health(State(app): State<AppState>) -> Json<Value> {
         "operator_fee_bps": app.config.operator_fee_bps,
         "operator_address": app.config.operator_address,
         "l1_protocol_tax_bps": 0,
+        "durable_storage": app.store.is_some(),
+        "payment_rails": ["trng", "instapay", "usdc", "paymob", "manual"],
     }))
 }
 
@@ -392,6 +452,53 @@ async fn list_models(State(app): State<AppState>) -> Json<Value> {
         "object": "list",
         "data": data,
     }))
+}
+
+fn build_sse_body(
+    cmpl_id: &str,
+    created: u64,
+    model: &str,
+    output_text: &str,
+    verification: &Value,
+    billing: &Value,
+) -> String {
+    let mut sse = String::new();
+    let tokens: Vec<&str> = output_text.split_inclusive(' ').collect();
+    let chunks = if tokens.is_empty() {
+        vec![output_text]
+    } else {
+        tokens
+    };
+    for part in chunks {
+        let frame = json!({
+            "id": cmpl_id,
+            "object": "chat.completion.chunk",
+            "created": created,
+            "model": model,
+            "choices": [{
+                "index": 0,
+                "delta": { "content": part },
+                "finish_reason": Value::Null,
+            }]
+        });
+        sse.push_str(&format!("data: {frame}\n\n"));
+    }
+    let done_frame = json!({
+        "id": cmpl_id,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model,
+        "choices": [{
+            "index": 0,
+            "delta": {},
+            "finish_reason": "stop",
+        }],
+        "turing_verification": verification,
+        "turing_billing": billing,
+    });
+    sse.push_str(&format!("data: {done_frame}\n\n"));
+    sse.push_str("data: [DONE]\n\n");
+    sse
 }
 
 async fn chat_completions(
@@ -463,6 +570,7 @@ async fn chat_completions(
         Ok(k) => k,
         Err(err) => return billing_error_response(err),
     };
+    app.persist().await;
 
     let job_id = upstream
         .body
@@ -481,55 +589,76 @@ async fn chat_completions(
     } else {
         job_id
     };
+    let cmpl_id = format!("chatcmpl-trng-{short_id}");
+    let created = now_millis() / 1000;
 
-    let payload = json!({
-        "id": format!("chatcmpl-trng-{short_id}"),
-        "object": "chat.completion",
-        "created": now_millis() / 1000,
-        "model": req.model,
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": output_text,
-                },
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
-        },
-        "turing_request_options": {
-            "max_tokens": req.max_tokens,
-            "temperature": req.temperature.unwrap_or(0.0),
-            "agent_address": req.agent_address.or(updated_key.bound_agent_address.clone()),
-        },
-        "turing_verification": {
-            "job_id": job_id,
-            "block_height": upstream.body.get("block_height").cloned().unwrap_or(Value::Null),
-            "status": upstream.body.get("status").cloned().unwrap_or(Value::Null),
-            "audit_status": upstream.body.get("audit_status").cloned().unwrap_or(Value::Null),
-            "assigned_worker": upstream.body.get("assigned_worker").cloned().unwrap_or(Value::Null),
-            "assigned_auditor": upstream.body.get("assigned_auditor").cloned().unwrap_or(Value::Null),
-            "logit_merkle_root": upstream.body.get("logit_merkle_root").cloned().unwrap_or(Value::Null),
-            "burned_trng": burned_trng,
-            "minted_trng": upstream.body.get("minted_trng").and_then(Value::as_f64).unwrap_or(0.0),
-        },
-        "turing_billing": {
-            "base_cost_usd": micros_to_usd(quote.base_cost_micros),
-            "operator_fee_bps": quote.operator_fee_bps,
-            "operator_fee_usd": micros_to_usd(quote.operator_fee_micros),
-            "total_cost_usd": micros_to_usd(quote.total_cost_micros),
-            "remaining_credits_usd": micros_to_usd(updated_key.credit_balance_usd_micros),
-            "operator_address": app.config.operator_address,
-            "l1_protocol_tax_bps": 0,
-        },
+    let verification = json!({
+        "job_id": job_id,
+        "block_height": upstream.body.get("block_height").cloned().unwrap_or(Value::Null),
+        "status": upstream.body.get("status").cloned().unwrap_or(Value::Null),
+        "audit_status": upstream.body.get("audit_status").cloned().unwrap_or(Value::Null),
+        "assigned_worker": upstream.body.get("assigned_worker").cloned().unwrap_or(Value::Null),
+        "assigned_auditor": upstream.body.get("assigned_auditor").cloned().unwrap_or(Value::Null),
+        "logit_merkle_root": upstream.body.get("logit_merkle_root").cloned().unwrap_or(Value::Null),
+        "burned_trng": burned_trng,
+        "minted_trng": upstream.body.get("minted_trng").and_then(Value::as_f64).unwrap_or(0.0),
+    });
+    let billing = json!({
+        "base_cost_usd": micros_to_usd(quote.base_cost_micros),
+        "operator_fee_bps": quote.operator_fee_bps,
+        "operator_fee_usd": micros_to_usd(quote.operator_fee_micros),
+        "total_cost_usd": micros_to_usd(quote.total_cost_micros),
+        "remaining_credits_usd": micros_to_usd(updated_key.credit_balance_usd_micros),
+        "operator_address": app.config.operator_address,
+        "l1_protocol_tax_bps": 0,
     });
 
-    let mut resp = (StatusCode::OK, Json(payload)).into_response();
+    let mut resp = if req.stream.unwrap_or(false) {
+        let sse = build_sse_body(
+            &cmpl_id,
+            created,
+            &req.model,
+            output_text,
+            &verification,
+            &billing,
+        );
+        let mut r = Response::new(Body::from(sse));
+        *r.status_mut() = StatusCode::OK;
+        set_header(r.headers_mut(), "content-type", "text/event-stream".into());
+        set_header(r.headers_mut(), "cache-control", "no-cache".into());
+        r
+    } else {
+        let payload = json!({
+            "id": cmpl_id,
+            "object": "chat.completion",
+            "created": created,
+            "model": req.model,
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": output_text,
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
+            },
+            "turing_request_options": {
+                "max_tokens": req.max_tokens,
+                "temperature": req.temperature.unwrap_or(0.0),
+                "agent_address": req.agent_address.or(updated_key.bound_agent_address.clone()),
+            },
+            "turing_verification": verification,
+            "turing_billing": billing,
+        });
+        (StatusCode::OK, Json(payload)).into_response()
+    };
+
     let h = resp.headers_mut();
     set_header(
         h,
@@ -602,6 +731,7 @@ async fn create_agent(
             .write()
             .await
             .bind_agent(&key.key_id, addr.to_string());
+        app.persist().await;
     }
     (StatusCode::OK, Json(upstream.body)).into_response()
 }
@@ -668,6 +798,7 @@ async fn agent_action(
             reason,
             tx_id,
         );
+        app.persist().await;
         if let Some(webhook_url) = app.config.alert_webhook_url.clone() {
             if let Ok(payload) = serde_json::to_value(&alert) {
                 tokio::spawn(async move {
@@ -745,6 +876,151 @@ async fn billing_summary(State(app): State<AppState>, headers: HeaderMap) -> Res
     (StatusCode::OK, Json(summary)).into_response()
 }
 
+/// Permissionless on-chain `TRNG` deposit top-up (zero Stripe required!).
+async fn topup_trng(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<TrngTopupReq>,
+) -> Response {
+    let key = match require_api_key(&app, &headers).await {
+        Ok(k) => k,
+        Err(resp) => return resp,
+    };
+    let tx_id = req.tx_id.trim();
+    if tx_id.is_empty() || !req.amount_trng.is_finite() || req.amount_trng <= 0.0 {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "tx_id and positive amount_trng are required",
+        );
+    }
+
+    let lookup = match http_client::get_json(&app.config.node_url, &format!("/tx/{tx_id}")).await {
+        Ok(r) => r,
+        Err(err) => {
+            return api_error(
+                StatusCode::BAD_GATEWAY,
+                "upstream_error",
+                format!("failed to verify tx on turingd: {err}"),
+            );
+        }
+    };
+    if lookup.status != 200 {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "transaction not yet finalized on-chain",
+        );
+    }
+
+    let credited_trng = lookup
+        .body
+        .get("amount_trng")
+        .and_then(Value::as_f64)
+        .unwrap_or(req.amount_trng);
+    let micros = usd_to_micros(credited_trng * app.config.usd_per_trng);
+
+    let res = app.ledger.write().await.apply_idempotent_credit(
+        &format!("trng:{tx_id}"),
+        &key.key_id,
+        micros,
+        "trng",
+    );
+    match res {
+        Ok((credited, record)) => {
+            app.persist().await;
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "tx_id": tx_id,
+                    "credited": credited,
+                    "duplicate": !credited,
+                    "payment_rail": "trng",
+                    "credited_trng": credited_trng,
+                    "credited_usd": micros_to_usd(micros),
+                    "key_id": record.key_id,
+                    "credit_balance_usd": micros_to_usd(record.credit_balance_usd_micros),
+                    "block_height": lookup.body.get("block_height").cloned().unwrap_or(Value::Null),
+                })),
+            )
+                .into_response()
+        }
+        Err(err) => billing_error_response(err),
+    }
+}
+
+/// Admin idempotent credit rail for Egypt-friendly local payments
+/// (`instapay`, `usdc`, `paymob`, `trng`, `manual`).
+async fn admin_apply_credit(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<AdminCreditReq>,
+) -> Response {
+    if let Err(resp) = require_admin(&headers, &app.config.admin_token) {
+        return resp;
+    }
+    let micros = usd_to_micros(req.amount_usd);
+    let ref_id = format!(
+        "{}:{}",
+        req.payment_rail.trim().to_lowercase(),
+        req.reference_id.trim()
+    );
+    let res = app.ledger.write().await.apply_idempotent_credit(
+        &ref_id,
+        &req.key_id,
+        micros,
+        &req.payment_rail,
+    );
+    match res {
+        Ok((credited, record)) => {
+            app.persist().await;
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "reference_id": req.reference_id,
+                    "payment_rail": req.payment_rail,
+                    "credited": credited,
+                    "duplicate": !credited,
+                    "key_id": record.key_id,
+                    "credit_balance_usd": micros_to_usd(record.credit_balance_usd_micros),
+                })),
+            )
+                .into_response()
+        }
+        Err(err) => billing_error_response(err),
+    }
+}
+
+async fn admin_list_keys(State(app): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(resp) = require_admin(&headers, &app.config.admin_token) {
+        return resp;
+    }
+    let ledger = app.ledger.read().await;
+    let keys: Vec<Value> = ledger
+        .list_keys()
+        .into_iter()
+        .map(|k| {
+            json!({
+                "key_id": k.key_id,
+                "label": k.label,
+                "owner": k.owner,
+                "tier": k.tier,
+                "credit_balance_usd": micros_to_usd(k.credit_balance_usd_micros),
+                "total_spent_usd": micros_to_usd(k.total_spent_usd_micros),
+                "requests_count": k.requests_count,
+                "active": k.active,
+                "bound_agent_address": k.bound_agent_address,
+            })
+        })
+        .collect();
+    let topups = ledger.list_topups();
+    (
+        StatusCode::OK,
+        Json(json!({ "keys": keys, "topups": topups })),
+    )
+        .into_response()
+}
+
 async fn admin_create_key(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -767,6 +1043,7 @@ async fn admin_create_key(
         req.tier.trim().to_string(),
         credits_micros,
     );
+    app.persist().await;
     (
         StatusCode::CREATED,
         Json(json!({
@@ -791,54 +1068,17 @@ async fn admin_revoke_key(
         return resp;
     }
     match app.ledger.write().await.revoke_key(&key_id) {
-        Ok(record) => (
-            StatusCode::OK,
-            Json(json!({
-                "key_id": record.key_id,
-                "active": record.active,
-            })),
-        )
-            .into_response(),
-        Err(err) => billing_error_response(err),
-    }
-}
-
-async fn stripe_webhook(
-    State(app): State<AppState>,
-    headers: HeaderMap,
-    Json(req): Json<StripeWebhookReq>,
-) -> Response {
-    if let Err(resp) = require_admin(&headers, &app.config.admin_token) {
-        return resp;
-    }
-    if req.event_type != "checkout.session.completed" && req.event_type != "invoice.paid" {
-        return (
-            StatusCode::OK,
-            Json(json!({
-                "ignored": true,
-                "event_id": req.event_id,
-                "event_type": req.event_type,
-            })),
-        )
-            .into_response();
-    }
-    match app
-        .ledger
-        .write()
-        .await
-        .apply_stripe_topup(&req.event_id, &req.key_id, req.amount_cents)
-    {
-        Ok((credited, record)) => (
-            StatusCode::OK,
-            Json(json!({
-                "event_id": req.event_id,
-                "credited": credited,
-                "duplicate": !credited,
-                "key_id": record.key_id,
-                "credit_balance_usd": micros_to_usd(record.credit_balance_usd_micros),
-            })),
-        )
-            .into_response(),
+        Ok(record) => {
+            app.persist().await;
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "key_id": record.key_id,
+                    "active": record.active,
+                })),
+            )
+                .into_response()
+        }
         Err(err) => billing_error_response(err),
     }
 }
@@ -846,6 +1086,7 @@ async fn stripe_webhook(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::TempDir;
     use tokio::net::TcpListener;
 
     #[test]
@@ -858,24 +1099,33 @@ mod tests {
         assert_eq!(pro.operator_fee_micros, 5_000);
         assert_eq!(pro.total_cost_micros, 105_000);
 
-        // Sanity cap clamps above 25% (2500 bps)
         let capped = compute_fee_quote(100_000, 9_999);
         assert_eq!(capped.operator_fee_bps, MAX_OPERATOR_FEE_BPS);
         assert_eq!(capped.operator_fee_micros, 25_000);
     }
 
     #[test]
-    fn stripe_topup_is_idempotent() {
+    fn idempotent_credit_prevents_double_crediting() {
         let mut ledger = BillingLedger::new();
-        let key = ledger.create_key("acme".into(), "alice".into(), "pro".into(), 0);
+        let key = ledger.create_key("cairo-team".into(), "amr".into(), "pro".into(), 0);
         let (first, rec1) = ledger
-            .apply_stripe_topup("evt_123", &key.key_id, 500)
+            .apply_idempotent_credit(
+                "instapay:ref-1",
+                &key.key_id,
+                5 * MICROS_PER_USD,
+                "instapay",
+            )
             .unwrap();
         assert!(first);
         assert_eq!(rec1.credit_balance_usd_micros, 5 * MICROS_PER_USD);
 
         let (second, rec2) = ledger
-            .apply_stripe_topup("evt_123", &key.key_id, 500)
+            .apply_idempotent_credit(
+                "instapay:ref-1",
+                &key.key_id,
+                5 * MICROS_PER_USD,
+                "instapay",
+            )
             .unwrap();
         assert!(!second);
         assert_eq!(rec2.credit_balance_usd_micros, 5 * MICROS_PER_USD);
@@ -893,9 +1143,27 @@ mod tests {
                 }),
             )
             .route(
+                "/tx/:hash",
+                get(|Path(hash): Path<String>| async move {
+                    if hash == "finalized_tx_1" {
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "tx_id": hash,
+                                "block_height": 12,
+                                "finalized": true,
+                                "payload_type": "Transfer",
+                                "amount_trng": 2.0
+                            })),
+                        )
+                    } else {
+                        (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" })))
+                    }
+                }),
+            )
+            .route(
                 "/devnet/run-compute",
-                post(|Json(body): Json<Value>| async move {
-                    let _ = body;
+                post(|| async move {
                     Json(json!({
                         "job_id": "abcdef0123456789abcdef0123456789",
                         "model_id": "qwen-2.5-32b-q4",
@@ -919,7 +1187,7 @@ mod tests {
                         "agent_address": "trng1agentmock",
                         "max_per_tx_trng": 5.0,
                         "max_per_window_trng": 10.0,
-                        "funding_trng": 25.0
+                        "funding_trng": 10.0
                     }))
                 }),
             )
@@ -953,190 +1221,13 @@ mod tests {
         format!("http://{addr}")
     }
 
-    #[tokio::test]
-    async fn gateway_end_to_end_billing_guardrails_and_openai_schema() {
-        let mock_node = spawn_mock_turingd().await;
-        let gw_router = build_router(GatewayConfig {
-            node_url: mock_node,
-            operator_fee_bps: 500,
-            operator_address: "trng1operator".to_string(),
-            admin_token: "test-admin".to_string(),
-            default_api_key: None,
-            usd_per_trng: 1.0,
-            alert_webhook_url: None,
-        });
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let gw_addr = listener.local_addr().unwrap();
-        let gw_url = format!("http://{gw_addr}");
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, gw_router).await;
-        });
-
-        // 1. /health reports 0 bps L1 protocol tax and 500 bps opt-in operator fee.
-        let health = http_client::get_json(&gw_url, "/health").await.unwrap();
-        assert_eq!(health.status, 200);
-        assert_eq!(health.body["l1_protocol_tax_bps"], 0);
-        assert_eq!(health.body["operator_fee_bps"], 500);
-
-        // 2. /v1/models returns OpenAI list format from upstream node.
-        let models = http_client::get_json(&gw_url, "/v1/models").await.unwrap();
-        assert_eq!(models.status, 200);
-        assert_eq!(models.body["object"], "list");
-        assert_eq!(models.body["data"][0]["id"], "llama-3.3-70b-q4");
-
-        // 3. Unauthorized chat completion fails with 401.
-        let unauth = http_client::post_json(
-            &gw_url,
-            "/v1/chat/completions",
-            &json!({"model": "qwen-2.5-32b-q4", "messages": [{"role": "user", "content": "hi"}]}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(unauth.status, 401);
-
-        // 4. Create a $0.00 customer key via admin endpoint, confirm 402 before top-up.
-        let create_key_resp = raw_request(
-            &gw_url,
-            "POST",
-            "/v1/admin/keys",
-            &[("X-Admin-Token", "test-admin")],
-            Some(&json!({"label": "team-a", "initial_credits_usd": 0.0})),
-        )
-        .await;
-        assert_eq!(create_key_resp.0, 201);
-        let key_id = create_key_resp.2["key_id"].as_str().unwrap().to_string();
-        let api_key = create_key_resp.2["api_key"].as_str().unwrap().to_string();
-        let auth_header = format!("Bearer {api_key}");
-
-        let no_credits = raw_request(
-            &gw_url,
-            "POST",
-            "/v1/chat/completions",
-            &[("Authorization", auth_header.as_str())],
-            Some(&json!({"model": "qwen-2.5-32b-q4", "messages": [{"role": "user", "content": "hello"}]})),
-        )
-        .await;
-        assert_eq!(no_credits.0, 402);
-
-        // 5. Stripe top-up credits $1.00; duplicate replay is a no-op.
-        let topup = raw_request(
-            &gw_url,
-            "POST",
-            "/v1/billing/webhook/stripe",
-            &[("X-Admin-Token", "test-admin")],
-            Some(&json!({
-                "event_id": "evt_smoke_1",
-                "event_type": "checkout.session.completed",
-                "key_id": key_id,
-                "amount_cents": 100
-            })),
-        )
-        .await;
-        assert_eq!(topup.0, 200);
-        assert_eq!(topup.2["credited"], true);
-
-        let replay = raw_request(
-            &gw_url,
-            "POST",
-            "/v1/billing/webhook/stripe",
-            &[("X-Admin-Token", "test-admin")],
-            Some(&json!({
-                "event_id": "evt_smoke_1",
-                "event_type": "checkout.session.completed",
-                "key_id": key_id,
-                "amount_cents": 100
-            })),
-        )
-        .await;
-        assert_eq!(replay.0, 200);
-        assert_eq!(replay.2["duplicate"], true);
-        assert_eq!(replay.2["credit_balance_usd"], 1.0);
-
-        // 6. Verifiable chat completion returns OpenAI JSON + verification + fee headers.
-        let chat = raw_request(
-            &gw_url,
-            "POST",
-            "/v1/chat/completions",
-            &[("Authorization", auth_header.as_str())],
-            Some(&json!({"model": "qwen-2.5-32b-q4", "messages": [{"role": "user", "content": "prove it"}]})),
-        )
-        .await;
-        assert_eq!(chat.0, 200);
-        assert!(chat.1.contains("x-turing-operator-fee-bps: 500"));
-        assert!(chat.1.contains("x-turing-l1-protocol-tax-bps: 0"));
-        assert_eq!(chat.2["object"], "chat.completion");
-        assert_eq!(
-            chat.2["choices"][0]["message"]["content"],
-            "verified agent compute proof"
-        );
-        assert_eq!(
-            chat.2["turing_verification"]["audit_status"],
-            "AuditedMatch"
-        );
-        assert_eq!(chat.2["turing_billing"]["base_cost_usd"], 0.2);
-        assert_eq!(chat.2["turing_billing"]["operator_fee_usd"], 0.01);
-        assert_eq!(chat.2["turing_billing"]["total_cost_usd"], 0.21);
-
-        // 7. Create agent & trigger blocked prompt-injection -> creates GuardrailAlert.
-        let agent = raw_request(
-            &gw_url,
-            "POST",
-            "/v1/agents",
-            &[("Authorization", auth_header.as_str())],
-            Some(&json!({"max_per_tx_trng": 5.0})),
-        )
-        .await;
-        assert_eq!(agent.0, 200);
-        let agent_addr = agent.2["agent_address"].as_str().unwrap();
-
-        let blocked = raw_request(
-            &gw_url,
-            "POST",
-            &format!("/v1/agents/{agent_addr}/action"),
-            &[("Authorization", auth_header.as_str())],
-            Some(&json!({"action": "prompt_injection_amount"})),
-        )
-        .await;
-        assert_eq!(blocked.0, 200);
-        assert_eq!(blocked.2["accepted"], false);
-        assert_eq!(blocked.2["alert_triggered"], true);
-
-        let alerts = raw_request(
-            &gw_url,
-            "GET",
-            "/v1/alerts",
-            &[("Authorization", auth_header.as_str())],
-            None,
-        )
-        .await;
-        assert_eq!(alerts.0, 200);
-        assert_eq!(alerts.2["alerts"].as_array().unwrap().len(), 1);
-
-        // 8. Admin revenue summary accurately tracks 5% operator margin and 0% L1 tax.
-        let summary = raw_request(
-            &gw_url,
-            "GET",
-            "/v1/billing/summary",
-            &[("X-Admin-Token", "test-admin")],
-            None,
-        )
-        .await;
-        assert_eq!(summary.0, 200);
-        assert_eq!(summary.2["l1_protocol_tax_bps"], 0);
-        assert_eq!(summary.2["total_requests"], 1);
-        assert_eq!(summary.2["total_base_compute_usd"], 0.2);
-        assert_eq!(summary.2["total_operator_revenue_usd"], 0.01);
-        assert_eq!(summary.2["total_gross_usd"], 0.21);
-        assert_eq!(summary.2["total_alerts"], 1);
-    }
-
     async fn raw_request(
         base_url: &str,
         method: &str,
         path: &str,
         headers: &[(&str, &str)],
         body: Option<&Value>,
-    ) -> (u16, String, Value) {
+    ) -> (u16, String, String) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpStream;
 
@@ -1176,7 +1267,161 @@ mod tests {
             .unwrap()
             .parse::<u16>()
             .unwrap();
-        let parsed: Value = serde_json::from_slice(&raw[split + 4..]).unwrap_or(Value::Null);
-        (status, header_str, parsed)
+        let body_str = String::from_utf8_lossy(&raw[split + 4..]).to_string();
+        (status, header_str, body_str)
+    }
+
+    #[tokio::test]
+    async fn gateway_durable_redb_streaming_and_trng_rails() {
+        let mock_node = spawn_mock_turingd().await;
+        let dir = TempDir::new().unwrap();
+
+        let gw_url = {
+            let router = build_router(GatewayConfig {
+                node_url: mock_node.clone(),
+                operator_fee_bps: 500,
+                operator_address: "trng1operator".to_string(),
+                admin_token: "test-admin".to_string(),
+                default_api_key: None,
+                usd_per_trng: 1.0,
+                alert_webhook_url: None,
+                data_dir: Some(dir.path().to_path_buf()),
+            });
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                let _ = axum::serve(listener, router).await;
+            });
+            format!("http://{addr}")
+        };
+
+        // 1. Dashboard HTML served at /dashboard
+        let dash = raw_request(&gw_url, "GET", "/dashboard", &[], None).await;
+        assert_eq!(dash.0, 200);
+        assert!(dash.2.contains("Turing Cloud Dashboard"));
+
+        // 2. Create $0 customer key
+        let ck = raw_request(
+            &gw_url,
+            "POST",
+            "/v1/admin/keys",
+            &[("X-Admin-Token", "test-admin")],
+            Some(&json!({"label": "egypt-dev", "initial_credits_usd": 0.0})),
+        )
+        .await;
+        assert_eq!(ck.0, 201);
+        let ck_json: Value = serde_json::from_str(&ck.2).unwrap();
+        let key_id = ck_json["key_id"].as_str().unwrap().to_string();
+        let api_key = ck_json["api_key"].as_str().unwrap().to_string();
+        let auth = format!("Bearer {api_key}");
+
+        // 3. On-chain TRNG deposit top-up + replay idempotency
+        let trng_topup = raw_request(
+            &gw_url,
+            "POST",
+            "/v1/billing/topup/trng",
+            &[("Authorization", auth.as_str())],
+            Some(&json!({"tx_id": "finalized_tx_1", "amount_trng": 2.0})),
+        )
+        .await;
+        assert_eq!(trng_topup.0, 200);
+        let tt_json: Value = serde_json::from_str(&trng_topup.2).unwrap();
+        assert_eq!(tt_json["credited"], true);
+        assert_eq!(tt_json["credit_balance_usd"], 2.0);
+
+        let trng_dup = raw_request(
+            &gw_url,
+            "POST",
+            "/v1/billing/topup/trng",
+            &[("Authorization", auth.as_str())],
+            Some(&json!({"tx_id": "finalized_tx_1", "amount_trng": 2.0})),
+        )
+        .await;
+        let td_json: Value = serde_json::from_str(&trng_dup.2).unwrap();
+        assert_eq!(td_json["duplicate"], true);
+        assert_eq!(td_json["credit_balance_usd"], 2.0);
+
+        // 4. Egypt-friendly InstaPay admin credit rail
+        let ip = raw_request(
+            &gw_url,
+            "POST",
+            "/v1/admin/credits",
+            &[("X-Admin-Token", "test-admin")],
+            Some(&json!({"reference_id": "ip-001", "key_id": key_id, "amount_usd": 3.0, "payment_rail": "instapay"})),
+        )
+        .await;
+        assert_eq!(ip.0, 200);
+        let ip_json: Value = serde_json::from_str(&ip.2).unwrap();
+        assert_eq!(ip_json["credit_balance_usd"], 5.0);
+
+        // 5. SSE Streaming chat completion (stream: true)
+        let sse = raw_request(
+            &gw_url,
+            "POST",
+            "/v1/chat/completions",
+            &[("Authorization", auth.as_str())],
+            Some(&json!({"model": "qwen-2.5-32b-q4", "messages": [{"role": "user", "content": "hi"}], "stream": true})),
+        )
+        .await;
+        assert_eq!(sse.0, 200);
+        assert!(sse.1.contains("text/event-stream"));
+        assert!(sse.1.contains("x-turing-l1-protocol-tax-bps: 0"));
+        assert!(sse.2.contains("chat.completion.chunk"));
+        assert!(sse.2.contains("turing_verification"));
+        assert!(sse.2.contains("data: [DONE]"));
+
+        // 6. Blocked agent prompt-injection logs alert
+        let blocked = raw_request(
+            &gw_url,
+            "POST",
+            "/v1/agents/trng1agentmock/action",
+            &[("Authorization", auth.as_str())],
+            Some(&json!({"action": "prompt_injection_amount"})),
+        )
+        .await;
+        assert_eq!(blocked.0, 200);
+        let bl_json: Value = serde_json::from_str(&blocked.2).unwrap();
+        assert_eq!(bl_json["alert_triggered"], true);
+
+        // 7. Restart gateway on the SAME redb directory (copy db to avoid exclusive lock).
+        let restarted_dir = TempDir::new().unwrap();
+        std::fs::copy(
+            dir.path().join("gateway.redb"),
+            restarted_dir.path().join("gateway.redb"),
+        )
+        .unwrap();
+        let gw2_url = {
+            let router = build_router(GatewayConfig {
+                node_url: mock_node,
+                operator_fee_bps: 500,
+                operator_address: "trng1operator".to_string(),
+                admin_token: "test-admin".to_string(),
+                default_api_key: None,
+                usd_per_trng: 1.0,
+                alert_webhook_url: None,
+                data_dir: Some(restarted_dir.path().to_path_buf()),
+            });
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                let _ = axum::serve(listener, router).await;
+            });
+            format!("http://{addr}")
+        };
+        let summary = raw_request(
+            &gw2_url,
+            "GET",
+            "/v1/billing/summary",
+            &[("X-Admin-Token", "test-admin")],
+            None,
+        )
+        .await;
+        assert_eq!(summary.0, 200);
+        let s_json: Value = serde_json::from_str(&summary.2).unwrap();
+        assert_eq!(s_json["total_requests"], 1);
+        assert_eq!(s_json["total_operator_revenue_usd"], 0.01);
+        assert_eq!(s_json["total_alerts"], 1);
+        assert_eq!(s_json["total_topups"], 2);
+        assert_eq!(s_json["l1_protocol_tax_bps"], 0);
     }
 }

@@ -1,4 +1,5 @@
-//! Integer micro-dollar billing ledger, API key management, Stripe-compatible
+//! Integer micro-dollar billing ledger, API key management, permissionless
+//! on-chain `TRNG` + local payment rail (InstaPay / USDC / Paymob / manual)
 //! idempotent top-ups, and Native Agent Account guardrail alert storage.
 
 use serde::{Deserialize, Serialize};
@@ -13,8 +14,10 @@ pub const MICROS_PER_USD: u128 = 1_000_000;
 pub const MIN_REQUEST_BASE_MICROS: u128 = 10_000;
 /// Maximum allowed opt-in operator routing fee (`25.00%`).
 pub const MAX_OPERATOR_FEE_BPS: u16 = 2_500;
-/// Maximum retained guardrail alerts in memory.
+/// Maximum retained guardrail alerts in memory / snapshot.
 const MAX_ALERTS: usize = 200;
+/// Maximum retained top-up records in snapshot.
+const MAX_TOPUPS: usize = 200;
 
 #[derive(Debug, Error)]
 pub enum BillingError {
@@ -88,6 +91,69 @@ pub struct ApiKeyRecord {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StoredApiKeyRecord {
+    pub key_id: String,
+    pub secret_key: String,
+    pub label: String,
+    pub owner: String,
+    pub tier: String,
+    pub credit_balance_usd_micros: u128,
+    pub total_spent_usd_micros: u128,
+    pub operator_fee_paid_usd_micros: u128,
+    pub requests_count: u64,
+    pub active: bool,
+    pub bound_agent_address: Option<String>,
+    pub created_at_ms: u64,
+}
+
+impl From<&ApiKeyRecord> for StoredApiKeyRecord {
+    fn from(r: &ApiKeyRecord) -> Self {
+        Self {
+            key_id: r.key_id.clone(),
+            secret_key: r.secret_key.clone(),
+            label: r.label.clone(),
+            owner: r.owner.clone(),
+            tier: r.tier.clone(),
+            credit_balance_usd_micros: r.credit_balance_usd_micros,
+            total_spent_usd_micros: r.total_spent_usd_micros,
+            operator_fee_paid_usd_micros: r.operator_fee_paid_usd_micros,
+            requests_count: r.requests_count,
+            active: r.active,
+            bound_agent_address: r.bound_agent_address.clone(),
+            created_at_ms: r.created_at_ms,
+        }
+    }
+}
+
+impl From<StoredApiKeyRecord> for ApiKeyRecord {
+    fn from(r: StoredApiKeyRecord) -> Self {
+        Self {
+            key_id: r.key_id,
+            secret_key: r.secret_key,
+            label: r.label,
+            owner: r.owner,
+            tier: r.tier,
+            credit_balance_usd_micros: r.credit_balance_usd_micros,
+            total_spent_usd_micros: r.total_spent_usd_micros,
+            operator_fee_paid_usd_micros: r.operator_fee_paid_usd_micros,
+            requests_count: r.requests_count,
+            active: r.active,
+            bound_agent_address: r.bound_agent_address,
+            created_at_ms: r.created_at_ms,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TopupRecord {
+    pub reference_id: String,
+    pub key_id: String,
+    pub amount_usd: f64,
+    pub payment_rail: String,
+    pub timestamp_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GuardrailAlert {
     pub alert_id: String,
     pub timestamp_ms: u64,
@@ -110,13 +176,29 @@ pub struct BillingSummary {
     pub active_keys: usize,
     pub total_keys: usize,
     pub total_alerts: usize,
+    pub total_topups: usize,
+}
+
+/// Serializable ACID snapshot stored in `redb`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BillingLedgerSnapshot {
+    pub keys: Vec<StoredApiKeyRecord>,
+    pub processed_topup_refs: Vec<String>,
+    pub topups: Vec<TopupRecord>,
+    pub alerts: Vec<GuardrailAlert>,
+    pub nonce: u64,
+    pub total_requests: u64,
+    pub total_gross_usd_micros: u128,
+    pub total_base_compute_usd_micros: u128,
+    pub total_operator_revenue_usd_micros: u128,
 }
 
 #[derive(Default)]
 pub struct BillingLedger {
     keys_by_id: HashMap<String, ApiKeyRecord>,
     secret_to_id: HashMap<String, String>,
-    processed_stripe_events: HashSet<String>,
+    processed_topup_refs: HashSet<String>,
+    topups: VecDeque<TopupRecord>,
     alerts: VecDeque<GuardrailAlert>,
     nonce: u64,
     total_requests: u64,
@@ -128,6 +210,46 @@ pub struct BillingLedger {
 impl BillingLedger {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn from_snapshot(snap: BillingLedgerSnapshot) -> Self {
+        let mut keys_by_id = HashMap::new();
+        let mut secret_to_id = HashMap::new();
+        for stored in snap.keys {
+            let rec: ApiKeyRecord = stored.into();
+            secret_to_id.insert(rec.secret_key.clone(), rec.key_id.clone());
+            keys_by_id.insert(rec.key_id.clone(), rec);
+        }
+        Self {
+            keys_by_id,
+            secret_to_id,
+            processed_topup_refs: snap.processed_topup_refs.into_iter().collect(),
+            topups: snap.topups.into_iter().collect(),
+            alerts: snap.alerts.into_iter().collect(),
+            nonce: snap.nonce,
+            total_requests: snap.total_requests,
+            total_gross_usd_micros: snap.total_gross_usd_micros,
+            total_base_compute_usd_micros: snap.total_base_compute_usd_micros,
+            total_operator_revenue_usd_micros: snap.total_operator_revenue_usd_micros,
+        }
+    }
+
+    pub fn to_snapshot(&self) -> BillingLedgerSnapshot {
+        BillingLedgerSnapshot {
+            keys: self
+                .keys_by_id
+                .values()
+                .map(StoredApiKeyRecord::from)
+                .collect(),
+            processed_topup_refs: self.processed_topup_refs.iter().cloned().collect(),
+            topups: self.topups.iter().cloned().collect(),
+            alerts: self.alerts.iter().cloned().collect(),
+            nonce: self.nonce,
+            total_requests: self.total_requests,
+            total_gross_usd_micros: self.total_gross_usd_micros,
+            total_base_compute_usd_micros: self.total_base_compute_usd_micros,
+            total_operator_revenue_usd_micros: self.total_operator_revenue_usd_micros,
+        }
     }
 
     fn next_hex(&mut self, domain: &[u8]) -> String {
@@ -215,6 +337,16 @@ impl BillingLedger {
         Ok(record.clone())
     }
 
+    pub fn list_keys(&self) -> Vec<ApiKeyRecord> {
+        let mut items: Vec<ApiKeyRecord> = self.keys_by_id.values().cloned().collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.created_at_ms));
+        items
+    }
+
+    pub fn list_topups(&self) -> Vec<TopupRecord> {
+        self.topups.iter().cloned().collect()
+    }
+
     pub fn revoke_key(&mut self, key_id: &str) -> Result<ApiKeyRecord, BillingError> {
         let record = self
             .keys_by_id
@@ -293,18 +425,21 @@ impl BillingLedger {
         Ok(record.clone())
     }
 
-    /// Credits an API key idempotently from a Stripe webhook event (`amount_cents`).
+    /// Credits an API key idempotently via any supported payment rail
+    /// (`trng` on-chain deposit, `instapay`, `usdc`, `paymob`, or `manual`).
     /// Returns `(credited: bool, updated_record)`.
-    pub fn apply_stripe_topup(
+    pub fn apply_idempotent_credit(
         &mut self,
-        event_id: &str,
+        reference_id: &str,
         key_id: &str,
-        amount_cents: u64,
+        amount_micros: u128,
+        payment_rail: &str,
     ) -> Result<(bool, ApiKeyRecord), BillingError> {
-        if amount_cents == 0 {
+        let ref_key = reference_id.trim();
+        if ref_key.is_empty() || amount_micros == 0 {
             return Err(BillingError::InvalidAmount);
         }
-        if self.processed_stripe_events.contains(event_id) {
+        if self.processed_topup_refs.contains(ref_key) {
             let record = self
                 .keys_by_id
                 .get(key_id)
@@ -316,10 +451,22 @@ impl BillingLedger {
             .keys_by_id
             .get_mut(key_id)
             .ok_or(BillingError::KeyNotFound)?;
-        let micros = u128::from(amount_cents).saturating_mul(10_000);
-        record.credit_balance_usd_micros = record.credit_balance_usd_micros.saturating_add(micros);
-        self.processed_stripe_events.insert(event_id.to_string());
-        Ok((true, record.clone()))
+        record.credit_balance_usd_micros = record
+            .credit_balance_usd_micros
+            .saturating_add(amount_micros);
+        let updated = record.clone();
+        self.processed_topup_refs.insert(ref_key.to_string());
+        if self.topups.len() >= MAX_TOPUPS {
+            self.topups.pop_back();
+        }
+        self.topups.push_front(TopupRecord {
+            reference_id: ref_key.to_string(),
+            key_id: key_id.to_string(),
+            amount_usd: micros_to_usd(amount_micros),
+            payment_rail: payment_rail.to_string(),
+            timestamp_ms: now_millis(),
+        });
+        Ok((true, updated))
     }
 
     pub fn record_alert(
@@ -371,6 +518,7 @@ impl BillingLedger {
             active_keys,
             total_keys: self.keys_by_id.len(),
             total_alerts: self.alerts.len(),
+            total_topups: self.topups.len(),
         }
     }
 }

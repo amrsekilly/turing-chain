@@ -156,6 +156,8 @@ impl DeterministicInferenceEngine for BuiltinDeterministicTransformer {
 pub struct OpenAiCompatibleBackend {
     pub host_port: String,
     pub path: String,
+    /// Optional model tag override (e.g. map on-chain `qwen-2.5-32b-q4` to local Ollama `qwen2.5:7b`).
+    pub override_model: Option<String>,
 }
 
 impl OpenAiCompatibleBackend {
@@ -163,8 +165,48 @@ impl OpenAiCompatibleBackend {
         Self {
             host_port: host_port.into(),
             path: "/v1/chat/completions".to_string(),
+            override_model: None,
         }
     }
+
+    pub fn with_model_override(mut self, model: impl Into<String>) -> Self {
+        let trimmed = model.into().trim().to_string();
+        if !trimmed.is_empty() {
+            self.override_model = Some(trimmed);
+        }
+        self
+    }
+}
+
+fn decode_http_chunked(raw: &[u8]) -> Result<Vec<u8>, WorkerError> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    loop {
+        let rel = raw[pos..]
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .ok_or_else(|| WorkerError::InvalidResponse("missing chunk size CRLF".to_string()))?;
+        let line = std::str::from_utf8(&raw[pos..pos + rel])
+            .map_err(|_| WorkerError::InvalidResponse("non-utf8 chunk size".to_string()))?;
+        let size_hex = line.split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size_hex, 16)
+            .map_err(|_| WorkerError::InvalidResponse(format!("bad chunk size: {line}")))?;
+        pos += rel + 2;
+        if size == 0 {
+            break;
+        }
+        if pos + size > raw.len() {
+            return Err(WorkerError::InvalidResponse(
+                "truncated chunked HTTP body".to_string(),
+            ));
+        }
+        out.extend_from_slice(&raw[pos..pos + size]);
+        pos += size;
+        if raw.get(pos..pos + 2) == Some(b"\r\n") {
+            pos += 2;
+        }
+    }
+    Ok(out)
 }
 
 impl DeterministicInferenceEngine for OpenAiCompatibleBackend {
@@ -177,8 +219,9 @@ impl DeterministicInferenceEngine for OpenAiCompatibleBackend {
         max_tokens: u32,
         compute_units: u64,
     ) -> Result<InferenceResult, WorkerError> {
+        let request_model = self.override_model.as_deref().unwrap_or(model_id);
         let body = serde_json::json!({
-            "model": model_id,
+            "model": request_model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.0,
             "seed": seed,
@@ -198,22 +241,29 @@ impl DeterministicInferenceEngine for OpenAiCompatibleBackend {
         let mut stream =
             TcpStream::connect(&self.host_port).map_err(|e| WorkerError::Io(e.to_string()))?;
         stream
-            .set_read_timeout(Some(Duration::from_secs(30)))
+            .set_read_timeout(Some(Duration::from_secs(60)))
             .map_err(|e| WorkerError::Io(e.to_string()))?;
         stream
             .write_all(request.as_bytes())
             .map_err(|e| WorkerError::Io(e.to_string()))?;
 
-        let mut response = String::new();
+        let mut response = Vec::new();
         stream
-            .read_to_string(&mut response)
+            .read_to_end(&mut response)
             .map_err(|e| WorkerError::Io(e.to_string()))?;
 
-        let json_body = response
-            .split("\r\n\r\n")
-            .nth(1)
+        let header_end = response
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
             .ok_or_else(|| WorkerError::InvalidResponse("missing HTTP body".to_string()))?;
-        let parsed: serde_json::Value = serde_json::from_str(json_body)
+        let header_str = String::from_utf8_lossy(&response[..header_end]).to_ascii_lowercase();
+        let raw_body = &response[header_end + 4..];
+        let body_bytes = if header_str.contains("transfer-encoding: chunked") {
+            decode_http_chunked(raw_body)?
+        } else {
+            raw_body.to_vec()
+        };
+        let parsed: serde_json::Value = serde_json::from_slice(&body_bytes)
             .map_err(|e| WorkerError::InvalidResponse(e.to_string()))?;
 
         let output_text = parsed["choices"][0]["message"]["content"]
@@ -335,5 +385,48 @@ mod tests {
         let (matched_fake, _) =
             audit_encrypted_job(&engine, spec, &enc, &auditor_kp, &fake).unwrap();
         assert!(!matched_fake);
+    }
+
+    #[test]
+    fn openai_compatible_backend_parses_response_and_commits_root() {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf);
+            let req = String::from_utf8_lossy(&buf);
+            assert!(req.contains("\"model\":\"qwen2.5:7b\""));
+            let json = serde_json::json!({
+                "choices": [{
+                    "message": { "role": "assistant", "content": "Hello from local Ollama!" },
+                    "logprobs": { "content": [{ "token": "Hello", "logprob": -0.01 }] }
+                }]
+            })
+            .to_string();
+            let chunk = format!("{:x}\r\n{json}\r\n0\r\n\r\n", json.len());
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{chunk}"
+            );
+            sock.write_all(resp.as_bytes()).unwrap();
+        });
+
+        let backend =
+            OpenAiCompatibleBackend::new(addr.to_string()).with_model_override("qwen2.5:7b");
+        let job_id = Hash::digest(b"job-ollama");
+        let r1 = backend
+            .infer(job_id, "qwen-2.5-32b-q4", "Say hello", 20261230, 16, 20)
+            .unwrap();
+        handle.join().unwrap();
+
+        assert_eq!(r1.output_text, "Hello from local Ollama!");
+        assert_eq!(r1.commitment.model_id, "qwen-2.5-32b-q4");
+        assert_eq!(
+            r1.commitment.output_hash,
+            Hash::digest(b"Hello from local Ollama!")
+        );
+        assert_eq!(r1.step_logit_hashes.len(), 1);
     }
 }

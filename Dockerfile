@@ -1,10 +1,11 @@
-# Multi-stage build for Turing Chain (TRNG) v0.4.0
+# Multi-stage build for Turing Chain (TRNG) v0.5.0
 FROM rust:1-bookworm AS builder
 
 WORKDIR /src
 COPY Cargo.toml ./
 COPY crates ./crates
 COPY site/explorer.html ./site/explorer.html
+COPY site/dashboard.html ./site/dashboard.html
 
 RUN cargo build --release --bin turingd --bin turing-cli --bin turing-gateway
 

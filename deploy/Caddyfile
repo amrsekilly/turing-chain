@@ -1,0 +1,7 @@
+rpc.turingchain.org {
+    reverse_proxy validator0:8545
+}
+
+api.turingchain.org {
+    reverse_proxy gateway:8787
+}

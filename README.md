@@ -39,23 +39,26 @@ crates/
 ├── turing-p2p        # Authenticated TCP P2P gossip, QuorumCert replay & catch-up block sync
 ├── turing-worker     # Fixed-point bit-exact reference transformer + Ollama/vLLM OpenAI adapter
 ├── turing-node       # `turingd` (multi-node durable P2P node + REST API) & `turing-cli`
-└── turing-gateway    # Opt-in OpenAI-compatible Verifiable AI Gateway, billing & guardrail alerts
+└── turing-gateway    # Durable `redb` OpenAI-compatible gateway, SSE streaming & `/dashboard`
 sdk/
-├── typescript/       # Zero-dependency `@turingchain/agent-sdk` (ESM + .d.ts)
-├── python/           # Zero-dependency `turing-agent-sdk` (Python 3.9+)
+├── typescript/       # Zero-dependency `@turingchain/agent-sdk` (ESM + .d.ts + SSE)
+├── python/           # Zero-dependency `turing-agent-sdk` (Python 3.9+ + SSE)
+├── mcp/              # Zero-dependency `@turingchain/mcp-server` (Claude/Cursor/Antigravity)
 └── blood/            # Flagship effect-typed Blood WASM smart contract interfaces & examples
+deploy/               # Turnkey 3-validator public testnet Docker Compose + Caddy HTTPS + Fly.io
 sim/                  # Pure Python 3 cryptoeconomic verifier & 10-year supply float simulator
-site/                 # Interactive landing page & Explorer UI for turingchain.org
+site/                 # Interactive landing page, Explorer UI & Cloud Dashboard for turingchain.org
 ```
 
-## Credibly-Neutral Monetization Model
+## Credibly-Neutral Monetization Model (No Stripe Required)
 
 The base `TRNG` Layer-1 **never** enforces a founder tax, pre-mine, or hidden protocol diversion (`l1_protocol_tax_bps: 0`). Anyone can self-host `turingd` and `turing-gateway --operator-fee-bps 0` completely free.
 
-Operators who run a hosted **Turing Cloud (`turing-gateway`)** monetize transparently on top:
-- Drop-in OpenAI-compatible endpoints (`POST /v1/chat/completions`, `GET /v1/models`) returning verifiable `turing_verification` proofs.
+Operators who run a hosted **Turing Cloud (`turing-gateway`)** monetize transparently on top with **zero Stripe requirement**:
+- Drop-in OpenAI-compatible endpoints (`POST /v1/chat/completions` including **`stream: true` SSE**, `GET /v1/models`) returning verifiable `turing_verification` proofs and real **Ollama / vLLM** answers (`--inference-backend openai`).
+- **Durable `redb` ACID storage** for API keys, micro-USD balances, revenue totals, idempotent top-ups, and guardrail alerts — plus a built-in web UI at **`/dashboard`**.
+- **Permissionless on-chain `TRNG` deposits** (`POST /v1/billing/topup/trng`) verified directly against `turingd`, plus Egypt-friendly local credit rails (`POST /v1/admin/credits` supporting `instapay`, `usdc`, `paymob`, `trng`, and `manual`).
 - Configurable opt-in routing margin (`--operator-fee-bps 500` = `5%`, capped at `25%`) disclosed on every response via `turing_billing` and `X-Turing-Operator-Fee-*` headers.
-- Integer micro-USD API key metering, idempotent Stripe top-up webhook (`POST /v1/billing/webhook/stripe`), operator revenue summary (`GET /v1/billing/summary`), and real-time Native Agent Account guardrail alert webhooks (`GET /v1/alerts`).
 
 ## 5-Line Agent Guardrails SDKs
 
@@ -101,18 +104,27 @@ Download `turingd` + `turing-cli` + `turing-gateway` archives with `SHA256SUMS.t
 # Run all unit & integration tests across all 11 Rust crates
 cargo test --workspace
 
-# Run the live zero-mock end-to-end protocol demo
+# Run the live zero-mock end-to-end protocol demo & decentralized 4-validator BFT demo
 cargo run --bin turing-cli -- demo-e2e
+cargo run --bin turing-cli -- bft-demo
+
+# Client-side Ed25519 wallet (keys stay strictly local)
+cargo run --bin turing-cli -- wallet keygen --out my.wallet.json
+cargo run --bin turing-cli -- wallet balance --address trng1...
 
 # Start a durable leader node & open http://127.0.0.1:8545/ for the Live Explorer
 cargo run --bin turingd -- --role leader --data-dir .turing-n1 --listen 127.0.0.1:8545 --p2p-listen 127.0.0.1:9001
 
-# In a second terminal, start the opt-in OpenAI-compatible Verifiable AI Gateway
-cargo run --bin turing-gateway -- --listen 127.0.0.1:8787 --node-url http://127.0.0.1:8545 --operator-fee-bps 500
+# Optional: wire real local Ollama / vLLM inference!
+cargo run --bin turingd -- --role leader --inference-backend openai --inference-host 127.0.0.1:11434 --inference-model qwen2.5:7b
 
-# Verify SDKs against the live gateway
+# In a second terminal, start the durable gateway & open http://127.0.0.1:8787/dashboard
+cargo run --bin turing-gateway -- --listen 127.0.0.1:8787 --node-url http://127.0.0.1:8545 --data-dir .turing-gw --operator-fee-bps 500
+
+# Verify TS SDK (incl. SSE streaming), Python SDK (incl. SSE streaming), and MCP Server
 node sdk/typescript/test_sdk.mjs
 python3 sdk/python/test_sdk.py
+node sdk/mcp/test_mcp.mjs
 
 # Verify cryptoeconomic invariants & 10-year supply float trajectories
 python3 sim/turing_econ_sim.py --verify
@@ -120,4 +132,4 @@ python3 sim/turing_econ_sim.py --verify
 
 ## Status
 
-`v0.4.0` introduces the opt-in **OpenAI-compatible Verifiable AI Gateway (`turing-gateway`)**, **zero-dependency TypeScript & Python Agent Guardrails SDKs**, transparent micro-USD billing with idempotent Stripe webhook top-ups, and real-time guardrail alerts — while keeping the base `TRNG` Layer-1 100% pure (`0%` pre-mine, `0%` founder tax). It has **not** undergone third-party mainnet security audits yet — see [SECURITY.md](./SECURITY.md) and Section 9 of [WHITEPAPER.md](./WHITEPAPER.md).
+`v0.5.0` ships durable `redb` gateway storage, a built-in Developer & Operator `/dashboard`, OpenAI SSE streaming (`stream: true`), live Ollama/vLLM backend support, permissionless `TRNG` & Egypt-friendly local payment rails (**no Stripe required**), decentralized multi-validator TCP P2P BFT consensus, a client-side Ed25519 CLI wallet, a turnkey public testnet deployment stack (`deploy/`), and a zero-dependency MCP server (`sdk/mcp/`) — while keeping the base `TRNG` Layer-1 100% pure (`0%` pre-mine, `0%` founder tax). It has **not** undergone third-party mainnet security audits yet — see [SECURITY.md](./SECURITY.md) and Section 9 of [WHITEPAPER.md](./WHITEPAPER.md).

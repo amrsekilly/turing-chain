@@ -16,14 +16,17 @@ use thiserror::Error;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, RwLock};
-use turing_consensus::{verify_quorum_cert, vote_signing_bytes};
-use turing_crypto::{verify_domain, Address, Hash, Keypair, PublicKey, Signature};
+use turing_consensus::{detect_equivocation, sign_vote, verify_quorum_cert, vote_signing_bytes};
+use turing_crypto::{merkle_root, verify_domain, Address, Hash, Keypair, PublicKey, Signature};
 use turing_state::ChainState;
 use turing_storage::{ChainStore, StorageError};
-use turing_types::{Block, GenesisConfig, Transaction};
+use turing_types::{
+    Block, BlockHeader, EquivocationEvidence, GenesisConfig, QuorumCert, Transaction, Vote,
+};
 
 const HELLO_DOMAIN: &[u8] = b"turing-p2p-hello-v1";
 const VOTE_DOMAIN: &[u8] = b"turing-bft-precommit-v1";
+const PROPOSE_DOMAIN: &[u8] = b"turing-bft-propose-v1";
 /// Maximum allowed wire frame size (8 MiB) to bound memory usage against hostile peers.
 pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum blocks returned per `SyncResponse`.
@@ -136,8 +139,26 @@ pub enum P2pMessage {
     Hello(PeerHandshake),
     GossipTx(Transaction),
     GossipBlock(Block),
-    SyncRequest { from_height: u64, max_blocks: u32 },
-    SyncResponse { blocks: Vec<Block> },
+    /// Decentralized BFT proposal broadcast by the active round-robin validator.
+    ProposeBlock {
+        header: BlockHeader,
+        transactions: Vec<Transaction>,
+        proposer_pubkey: PublicKey,
+        proposer_sig: Signature,
+    },
+    /// Decentralized BFT precommit vote exchanged between independent validator processes.
+    PrecommitVote(Vote),
+    SyncRequest {
+        from_height: u64,
+        max_blocks: u32,
+    },
+    SyncResponse {
+        blocks: Vec<Block>,
+    },
+}
+
+fn propose_signing_bytes(header: &BlockHeader) -> Vec<u8> {
+    header.block_hash().0.to_vec()
 }
 
 /// Public snapshot of a connected peer (exposed via `GET /peers`).
@@ -170,6 +191,8 @@ pub struct NodeRuntime {
     pub genesis_hash: Hash,
     pub listen_addr: String,
     pub keypair: Keypair,
+    /// Optional validator signing key enabling active BFT proposing & voting over TCP.
+    validator_key: Option<Keypair>,
     pub store: ChainStore,
     pub state: ChainState,
     pub head_height: u64,
@@ -177,6 +200,11 @@ pub struct NodeRuntime {
     pub mempool: Vec<Transaction>,
     seen_txs: HashSet<Hash>,
     seen_blocks: HashSet<Hash>,
+    seen_proposals: HashSet<Hash>,
+    pending_proposals: HashMap<Hash, (BlockHeader, Vec<Transaction>, ChainState)>,
+    collected_votes: HashMap<(u64, u64, Hash), HashMap<Address, Vote>>,
+    votes_by_voter: HashMap<(u64, u64, Address), Vote>,
+    equivocations: Vec<EquivocationEvidence>,
     peers: HashMap<Address, PeerConn>,
 }
 
@@ -252,7 +280,113 @@ impl NodeRuntime {
         self.head_height = block.header.height;
         self.head_hash = block_hash;
         self.seen_blocks.insert(block_hash);
+        self.prune_bft_below(self.head_height + 1);
         Ok(true)
+    }
+
+    fn prune_bft_below(&mut self, min_height: u64) {
+        self.pending_proposals
+            .retain(|_, (h, _, _)| h.height >= min_height);
+        self.collected_votes.retain(|(h, _, _), _| *h >= min_height);
+        self.votes_by_voter.retain(|(h, _, _), _| *h >= min_height);
+    }
+
+    fn can_vote_as_validator(&self, vkey: &Keypair) -> bool {
+        if self.state.validators.is_empty() {
+            // Phase 0 -> 1 bootstrap permits active bootstrap validators to sign.
+            true
+        } else {
+            self.state.validators.contains_key(&vkey.address())
+        }
+    }
+
+    fn record_vote(&mut self, vote: Vote) -> Result<bool, P2pError> {
+        let msg = vote_signing_bytes(vote.height, vote.round, &vote.block_hash);
+        verify_domain(&vote.voter_pubkey, VOTE_DOMAIN, &msg, &vote.signature)
+            .map_err(|_| P2pError::InvalidBlock("invalid BFT precommit vote signature".into()))?;
+        let voter_addr = vote.voter_pubkey.to_address();
+        if !self.state.validators.is_empty() && !self.state.validators.contains_key(&voter_addr) {
+            return Ok(false);
+        }
+
+        // Equivocation detection: flag double-signing at same (height, round).
+        let eq_key = (vote.height, vote.round, voter_addr);
+        if let Some(prev) = self.votes_by_voter.get(&eq_key) {
+            if prev.block_hash != vote.block_hash {
+                if let Some(evidence) = detect_equivocation(prev, &vote) {
+                    self.equivocations.push(evidence);
+                }
+                return Ok(false);
+            }
+            return Ok(false);
+        }
+        self.votes_by_voter.insert(eq_key, vote.clone());
+
+        let bucket = self
+            .collected_votes
+            .entry((vote.height, vote.round, vote.block_hash))
+            .or_default();
+        bucket.insert(voter_addr, vote);
+        Ok(true)
+    }
+
+    fn try_finalize_bft_block(
+        &mut self,
+        height: u64,
+        round: u64,
+        block_hash: Hash,
+    ) -> Result<Option<Block>, P2pError> {
+        if height != self.head_height + 1 || self.seen_blocks.contains(&block_hash) {
+            return Ok(None);
+        }
+        let Some((header, transactions, _)) = self.pending_proposals.get(&block_hash).cloned()
+        else {
+            return Ok(None);
+        };
+        let Some(vote_map) = self.collected_votes.get(&(height, round, block_hash)) else {
+            return Ok(None);
+        };
+        let precommits: Vec<Vote> = vote_map.values().cloned().collect();
+        let total_voting_power = if self.state.validators.is_empty() {
+            precommits.len() as u128
+        } else {
+            precommits
+                .iter()
+                .filter_map(|v| {
+                    self.state
+                        .validators
+                        .get(&v.voter_pubkey.to_address())
+                        .copied()
+                })
+                .sum()
+        };
+        let qc = QuorumCert {
+            height,
+            round,
+            block_hash,
+            precommits,
+            total_voting_power,
+        };
+        let block = Block {
+            header,
+            transactions,
+            qc,
+        };
+        if self.state.validators.is_empty() {
+            if verify_bootstrap_qc(&block).is_err() {
+                return Ok(None);
+            }
+        } else if verify_quorum_cert(&block.qc, &self.state.validators).is_err() {
+            return Ok(None);
+        }
+
+        let applied = self.verify_and_apply_block(&block)?;
+        if applied {
+            self.broadcast_except(None, P2pMessage::GossipBlock(block.clone()));
+            Ok(Some(block))
+        } else {
+            Ok(None)
+        }
     }
 }
 
@@ -321,6 +455,7 @@ impl P2pHandle {
             genesis_hash: genesis.genesis_hash(),
             listen_addr: local_addr.to_string(),
             keypair,
+            validator_key: None,
             store: store.clone(),
             state,
             head_height,
@@ -328,6 +463,11 @@ impl P2pHandle {
             mempool: Vec::new(),
             seen_txs: HashSet::new(),
             seen_blocks,
+            seen_proposals: HashSet::new(),
+            pending_proposals: HashMap::new(),
+            collected_votes: HashMap::new(),
+            votes_by_voter: HashMap::new(),
+            equivocations: Vec::new(),
             peers: HashMap::new(),
         }));
 
@@ -435,6 +575,83 @@ impl P2pHandle {
     pub async fn drain_mempool(&self) -> Vec<Transaction> {
         let mut rt = self.runtime.write().await;
         std::mem::take(&mut rt.mempool)
+    }
+
+    /// Enables active decentralized BFT proposing and precommit voting with `keypair`.
+    pub async fn enable_validator(&self, keypair: Keypair) {
+        let mut rt = self.runtime.write().await;
+        rt.validator_key = Some(keypair);
+    }
+
+    /// Disables active validator voting/proposing (simulates offline validator or demotes to replica).
+    pub async fn disable_validator(&self) {
+        let mut rt = self.runtime.write().await;
+        rt.validator_key = None;
+    }
+
+    /// Returns any cryptographic double-sign equivocation evidence detected by this node.
+    pub async fn equivocations(&self) -> Vec<EquivocationEvidence> {
+        self.runtime.read().await.equivocations.clone()
+    }
+
+    /// Proposes a block over TCP P2P, collects remote Ed25519 `PrecommitVote`s, and finalizes
+    /// once `> 2/3` quorum is reached. Individually invalid txs are filtered safely.
+    pub async fn propose_block(
+        &self,
+        candidate_txs: Vec<Transaction>,
+        timestamp_ms: u64,
+    ) -> Result<Hash, P2pError> {
+        let mut rt = self.runtime.write().await;
+        let vkey = rt
+            .validator_key
+            .clone()
+            .ok_or_else(|| P2pError::InvalidBlock("validator mode not enabled".to_string()))?;
+        let height = rt.head_height + 1;
+        let round = 0u64;
+        let mut next_state = rt.state.clone();
+        next_state.advance_to_height(height);
+        let mut accepted_txs = Vec::with_capacity(candidate_txs.len());
+        for tx in candidate_txs {
+            let mut trial = next_state.clone();
+            if trial.apply_tx(&tx, height).is_ok() {
+                next_state = trial;
+                accepted_txs.push(tx);
+            }
+        }
+        let tx_hashes: Vec<Hash> = accepted_txs.iter().map(|t| t.tx_id()).collect();
+        let header = BlockHeader {
+            chain_id: rt.chain_id.clone(),
+            height,
+            round,
+            timestamp_ms,
+            prev_hash: rt.head_hash,
+            tx_root: merkle_root(&tx_hashes),
+            state_root: next_state.compute_state_root(),
+            vrf_epoch_seed: next_state.vrf_epoch_seed,
+            proposer: vkey.address(),
+            phase: next_state.phase,
+        };
+        let block_hash = header.block_hash();
+        let proposer_sig = vkey.sign_domain(PROPOSE_DOMAIN, &propose_signing_bytes(&header));
+        let propose_msg = P2pMessage::ProposeBlock {
+            header: header.clone(),
+            transactions: accepted_txs.clone(),
+            proposer_pubkey: vkey.public_key(),
+            proposer_sig,
+        };
+        rt.seen_proposals.insert(block_hash);
+        rt.pending_proposals
+            .insert(block_hash, (header, accepted_txs, next_state));
+        rt.broadcast_except(None, propose_msg);
+
+        if rt.can_vote_as_validator(&vkey) {
+            let vote = sign_vote(&vkey, height, round, block_hash);
+            if rt.record_vote(vote.clone()).unwrap_or(false) {
+                rt.broadcast_except(None, P2pMessage::PrecommitVote(vote));
+            }
+        }
+        let _ = rt.try_finalize_bft_block(height, round, block_hash)?;
+        Ok(block_hash)
     }
 }
 
@@ -584,6 +801,92 @@ async fn handle_connection(
                         conn.info.head_hash = new_hash;
                     }
                     rt.broadcast_except(Some(peer_addr), P2pMessage::GossipBlock(block));
+                }
+            }
+            P2pMessage::ProposeBlock {
+                header,
+                transactions,
+                proposer_pubkey,
+                proposer_sig,
+            } => {
+                let block_hash = header.block_hash();
+                if verify_domain(
+                    &proposer_pubkey,
+                    PROPOSE_DOMAIN,
+                    &propose_signing_bytes(&header),
+                    &proposer_sig,
+                )
+                .is_err()
+                {
+                    continue;
+                }
+                if proposer_pubkey.to_address() != header.proposer {
+                    continue;
+                }
+                let mut rt = runtime.write().await;
+                if header.chain_id != rt.chain_id {
+                    continue;
+                }
+                if header.height > rt.head_height + 1 {
+                    let from_h = rt.head_height + 1;
+                    let _ = out_tx.send(P2pMessage::SyncRequest {
+                        from_height: from_h,
+                        max_blocks: MAX_SYNC_BATCH,
+                    });
+                    continue;
+                }
+                if header.height != rt.head_height + 1 || header.prev_hash != rt.head_hash {
+                    continue;
+                }
+                if !rt.seen_proposals.insert(block_hash) {
+                    continue;
+                }
+                // Replay transactions deterministically before voting!
+                let mut next_state = rt.state.clone();
+                next_state.advance_to_height(header.height);
+                let mut valid = true;
+                for tx in &transactions {
+                    if next_state.apply_tx(tx, header.height).is_err() {
+                        valid = false;
+                        break;
+                    }
+                }
+                if !valid || next_state.compute_state_root() != header.state_root {
+                    continue;
+                }
+                let height = header.height;
+                let round = header.round;
+                rt.pending_proposals.insert(
+                    block_hash,
+                    (header.clone(), transactions.clone(), next_state),
+                );
+                rt.broadcast_except(
+                    Some(peer_addr),
+                    P2pMessage::ProposeBlock {
+                        header,
+                        transactions,
+                        proposer_pubkey,
+                        proposer_sig,
+                    },
+                );
+                if let Some(vkey) = rt.validator_key.clone() {
+                    if rt.can_vote_as_validator(&vkey) {
+                        let vote = sign_vote(&vkey, height, round, block_hash);
+                        if rt.record_vote(vote.clone()).unwrap_or(false) {
+                            rt.broadcast_except(None, P2pMessage::PrecommitVote(vote));
+                        }
+                    }
+                }
+                let _ = rt.try_finalize_bft_block(height, round, block_hash);
+            }
+            P2pMessage::PrecommitVote(vote) => {
+                let mut rt = runtime.write().await;
+                let height = vote.height;
+                let round = vote.round;
+                let block_hash = vote.block_hash;
+                if let Ok(true) = rt.record_vote(vote.clone()) {
+                    rt.broadcast_except(Some(peer_addr), P2pMessage::PrecommitVote(vote));
+                    let _ = rt.try_finalize_bft_block(height, round, block_hash);
                 }
             }
             P2pMessage::SyncRequest {
@@ -793,5 +1096,149 @@ mod tests {
         sleep(Duration::from_millis(200)).await;
         assert!(n1.peers().await.is_empty());
         assert!(n2.peers().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn four_independent_p2p_validators_finalize_via_tcp_votes_with_one_offline() {
+        let genesis = GenesisConfig::canonical();
+        let dirs: Vec<TempDir> = (0..4).map(|_| TempDir::new().unwrap()).collect();
+        let keys: Vec<Keypair> = (0..4u8)
+            .map(|i| Keypair::from_seed([100 + i; 32]))
+            .collect();
+
+        // Spawn 4 independent validator processes over real TCP sockets (full mesh).
+        let v0 = P2pHandle::start(
+            "127.0.0.1:0",
+            keys[0].clone(),
+            ChainStore::open(dirs[0].path().join("v0.redb")).unwrap(),
+            &genesis,
+            vec![],
+        )
+        .await
+        .unwrap();
+        v0.enable_validator(keys[0].clone()).await;
+
+        let v1 = P2pHandle::start(
+            "127.0.0.1:0",
+            keys[1].clone(),
+            ChainStore::open(dirs[1].path().join("v1.redb")).unwrap(),
+            &genesis,
+            vec![v0.local_addr().to_string()],
+        )
+        .await
+        .unwrap();
+        v1.enable_validator(keys[1].clone()).await;
+
+        let v2 = P2pHandle::start(
+            "127.0.0.1:0",
+            keys[2].clone(),
+            ChainStore::open(dirs[2].path().join("v2.redb")).unwrap(),
+            &genesis,
+            vec![v0.local_addr().to_string(), v1.local_addr().to_string()],
+        )
+        .await
+        .unwrap();
+        v2.enable_validator(keys[2].clone()).await;
+
+        let v3 = P2pHandle::start(
+            "127.0.0.1:0",
+            keys[3].clone(),
+            ChainStore::open(dirs[3].path().join("v3.redb")).unwrap(),
+            &genesis,
+            vec![
+                v0.local_addr().to_string(),
+                v1.local_addr().to_string(),
+                v2.local_addr().to_string(),
+            ],
+        )
+        .await
+        .unwrap();
+        v3.enable_validator(keys[3].clone()).await;
+
+        sleep(Duration::from_millis(250)).await;
+
+        // Bootstrap Block 1 via decentralized TCP ProposeBlock + PrecommitVotes.
+        let step_seed = Hash::digest_domain(
+            b"turing-epoch-vrf-step-v1",
+            &[
+                &v0.status_snapshot().await.state.vrf_epoch_seed.0,
+                &1u64.to_le_bytes(),
+            ],
+        );
+        let mut b1_txs = Vec::new();
+        for i in 0..4u8 {
+            let kp = Keypair::from_seed([100 + i; 32]);
+            let enc = EncryptionKeypair::from_seed([150 + i; 32]);
+            b1_txs.push(Transaction::new_signed(
+                &kp,
+                CHAIN_ID,
+                0,
+                0,
+                TxPayload::SubmitGenesisBootstrapWork {
+                    challenge_nonce: find_nonce(step_seed, kp.address()),
+                    logit_merkle_root: Hash::digest(&[i + 1]),
+                    output_hash: Hash::digest(&[i + 11]),
+                    encryption_pubkey: enc.public_key(),
+                    supported_models: vec!["qwen-2.5-32b-q4".to_string()],
+                },
+            ));
+        }
+        v0.propose_block(b1_txs, genesis.genesis_timestamp_ms + 800)
+            .await
+            .unwrap();
+        sleep(Duration::from_millis(350)).await;
+        assert_eq!(v0.status_snapshot().await.head_height, 1);
+        assert_eq!(v1.status_snapshot().await.head_height, 1);
+        assert_eq!(v2.status_snapshot().await.head_height, 1);
+
+        // Simulate validator 3 offline (f = 1 Byzantine/fault tolerance).
+        v3.runtime().write().await.validator_key = None;
+
+        // Validator 1 proposes Block 2 (round-robin rotation).
+        let tx2 = Transaction::new_signed(
+            &keys[0],
+            CHAIN_ID,
+            1,
+            0,
+            TxPayload::Transfer {
+                to: keys[1].address(),
+                amount: 3 * OPS_PER_TRNG,
+            },
+        );
+        v1.propose_block(vec![tx2.clone()], genesis.genesis_timestamp_ms + 1600)
+            .await
+            .unwrap();
+        sleep(Duration::from_millis(350)).await;
+
+        let r0 = v0.status_snapshot().await;
+        let r1 = v1.status_snapshot().await;
+        let r2 = v2.status_snapshot().await;
+        assert_eq!(r0.head_height, 2);
+        assert_eq!(r1.head_height, 2);
+        assert_eq!(r2.head_height, 2);
+        assert_eq!(r0.state.compute_state_root(), r1.state.compute_state_root());
+        assert_eq!(r1.state.compute_state_root(), r2.state.compute_state_root());
+        assert_eq!(v0.store().get_tx_height(&tx2.tx_id()).unwrap(), Some(2));
+
+        // Validator 2 proposes Block 3 (continued round-robin rotation).
+        let tx3 = Transaction::new_signed(
+            &keys[1],
+            CHAIN_ID,
+            1,
+            0,
+            TxPayload::Transfer {
+                to: keys[2].address(),
+                amount: 2 * OPS_PER_TRNG,
+            },
+        );
+        v2.propose_block(vec![tx3.clone()], genesis.genesis_timestamp_ms + 2400)
+            .await
+            .unwrap();
+        sleep(Duration::from_millis(350)).await;
+
+        assert_eq!(v0.status_snapshot().await.head_height, 3);
+        assert_eq!(v1.status_snapshot().await.head_height, 3);
+        assert_eq!(v2.status_snapshot().await.head_height, 3);
+        assert!(v0.equivocations().await.is_empty());
     }
 }

@@ -46,9 +46,23 @@ def main() -> None:
     assert usage["l1_protocol_tax_bps"] == 0
     assert usage["requests_count"] >= 1
 
+    streamed = []
+    proof = None
+    for chunk in client.chat_completion_stream(
+        model="qwen-2.5-32b-q4",
+        prompt="Stream deterministic proof in Python",
+    ):
+        delta = chunk.get("choices", [{}])[0].get("delta", {}).get("content")
+        if delta:
+            streamed.append(delta)
+        if chunk.get("turing_verification"):
+            proof = chunk["turing_verification"]
+    assert "".join(streamed).strip()
+    assert proof and proof.get("logit_merkle_root")
+
     job_short = completion["turing_verification"]["job_id"][:12]
     fee_bps = completion["turing_billing"]["operator_fee_bps"]
-    print(f"Python SDK OK | job={job_short} | fee={fee_bps}bps | l1_tax=0bps | alerts={len(alerts['alerts'])}")
+    print(f"Python SDK OK | job={job_short} | fee={fee_bps}bps | l1_tax=0bps | stream=OK | alerts={len(alerts['alerts'])}")
 
 
 if __name__ == "__main__":

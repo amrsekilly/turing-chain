@@ -1,0 +1,121 @@
+# Production Public Testnet Stack for Turing Chain (TRNG) v0.5.0
+# Runs a 3-node decentralized BFT validator mesh + durable turing-gateway + auto-HTTPS Caddy proxy.
+# Usage:
+#   TURING_GATEWAY_ADMIN_TOKEN=your-strong-secret docker compose -f deploy/docker-compose.prod.yml up -d --build
+
+services:
+  validator0:
+    build: ..
+    container_name: turing-val0
+    restart: unless-stopped
+    command:
+      - "--role"
+      - "validator"
+      - "--validator-index"
+      - "0"
+      - "--data-dir"
+      - "/data"
+      - "--listen"
+      - "0.0.0.0:8545"
+      - "--p2p-listen"
+      - "0.0.0.0:9001"
+      - "--devnet-actions=true"
+    volumes:
+      - val0_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8545/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  validator1:
+    build: ..
+    container_name: turing-val1
+    restart: unless-stopped
+    depends_on:
+      validator0:
+        condition: service_healthy
+    command:
+      - "--role"
+      - "validator"
+      - "--validator-index"
+      - "1"
+      - "--data-dir"
+      - "/data"
+      - "--listen"
+      - "0.0.0.0:8545"
+      - "--p2p-listen"
+      - "0.0.0.0:9001"
+      - "--peers"
+      - "validator0:9001"
+    volumes:
+      - val1_data:/data
+
+  validator2:
+    build: ..
+    container_name: turing-val2
+    restart: unless-stopped
+    depends_on:
+      validator0:
+        condition: service_healthy
+    command:
+      - "--role"
+      - "validator"
+      - "--validator-index"
+      - "2"
+      - "--data-dir"
+      - "/data"
+      - "--listen"
+      - "0.0.0.0:8545"
+      - "--p2p-listen"
+      - "0.0.0.0:9001"
+      - "--peers"
+      - "validator0:9001,validator1:9001"
+    volumes:
+      - val2_data:/data
+
+  gateway:
+    build: ..
+    container_name: turing-gateway-prod
+    restart: unless-stopped
+    depends_on:
+      validator0:
+        condition: service_healthy
+    entrypoint: ["turing-gateway"]
+    environment:
+      TURING_NODE_URL: "http://validator0:8545"
+      TURING_GATEWAY_DATA_DIR: "/data"
+      TURING_OPERATOR_FEE_BPS: "${TURING_OPERATOR_FEE_BPS:-500}"
+      TURING_GATEWAY_ADMIN_TOKEN: "${TURING_GATEWAY_ADMIN_TOKEN:?Set TURING_GATEWAY_ADMIN_TOKEN}"
+      TURING_OPERATOR_ADDRESS: "${TURING_OPERATOR_ADDRESS:-trng1operator000000000000000000000000000000}"
+    command: ["--listen", "0.0.0.0:8787"]
+    volumes:
+      - gw_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: turing-caddy
+    restart: unless-stopped
+    depends_on:
+      - validator0
+      - gateway
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  val0_data:
+  val1_data:
+  val2_data:
+  gw_data:
+  caddy_data:
+  caddy_config:

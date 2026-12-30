@@ -1,5 +1,5 @@
-//! `turingd` — Turing Chain (`TRNG`) v0.4 durable, multi-node TCP P2P reference node
-//! with embedded Live Web Block Explorer & On-Chain Native Agent Wallet API.
+//! `turingd` — Turing Chain (`TRNG`) v0.5 durable, multi-node decentralized BFT P2P node
+//! with embedded Live Web Block Explorer, Live Ollama/vLLM Adapter & On-Chain Native Agent API.
 
 use axum::body::Body;
 use axum::extract::{Path, State};
@@ -27,7 +27,7 @@ use turing_types::{
 };
 use turing_worker::{
     audit_encrypted_job, run_encrypted_worker_job, BuiltinDeterministicTransformer,
-    InferenceJobSpec,
+    InferenceJobSpec, OpenAiCompatibleBackend,
 };
 
 const EXPLORER_HTML: &str = include_str!("../../../../site/explorer.html");
@@ -36,12 +36,19 @@ const EXPLORER_HTML: &str = include_str!("../../../../site/explorer.html");
 enum NodeRole {
     Leader,
     Replica,
+    Validator,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
+enum InferenceBackendKind {
+    Builtin,
+    Openai,
 }
 
 #[derive(Parser, Debug)]
 #[command(
     name = "turingd",
-    about = "Turing Chain (TRNG) v0.4 durable multi-node P2P validator, RPC & Explorer node"
+    about = "Turing Chain (TRNG) v0.5 durable multi-node P2P validator, RPC & Explorer node"
 )]
 struct Args {
     /// Listen address for the HTTP JSON-RPC / REST API & embedded Explorer UI.
@@ -56,9 +63,21 @@ struct Args {
     /// Directory containing the durable `chain.redb` database.
     #[arg(long, default_value = ".turing-data")]
     data_dir: PathBuf,
-    /// Node role: `leader` produces devnet blocks; `replica` syncs and validates via P2P.
+    /// Node role: `leader` (devnet), `validator` (decentralized P2P BFT), or `replica` (syncing).
     #[arg(long, value_enum, default_value_t = NodeRole::Leader)]
     role: NodeRole,
+    /// Validator index (`0..3`) when running with `--role validator`.
+    #[arg(long)]
+    validator_index: Option<u8>,
+    /// Inference engine backend: `builtin` (bit-exact fixed-point i64) or `openai` (Ollama/vLLM).
+    #[arg(long, value_enum, default_value_t = InferenceBackendKind::Builtin)]
+    inference_backend: InferenceBackendKind,
+    /// Host:port of the OpenAI-compatible Ollama/vLLM server when `--inference-backend openai`.
+    #[arg(long, default_value = "127.0.0.1:11434")]
+    inference_host: String,
+    /// Optional model tag override passed to Ollama/vLLM (e.g. `qwen2.5:7b`).
+    #[arg(long)]
+    inference_model: Option<String>,
     /// Block interval in milliseconds (decoupled BFT sub-second finality).
     #[arg(long, default_value_t = 800)]
     block_time_ms: u64,
@@ -74,6 +93,9 @@ struct AppState {
     role: NodeRole,
     devnet_actions: bool,
     data_dir: String,
+    inference_backend: InferenceBackendKind,
+    inference_host: String,
+    inference_model: Option<String>,
     /// Stores Ed25519 seeds strictly for ephemeral devnet demo agents created via UI.
     demo_agent_keys: Arc<RwLock<HashMap<Address, [u8; 32]>>>,
     /// Serializes leader block commits so HTTP devnet actions and background ticker never race.
@@ -87,6 +109,8 @@ struct StatusResponse {
     domain: &'static str,
     role: String,
     devnet_actions: bool,
+    inference_backend: String,
+    equivocations_detected: usize,
     phase: String,
     height: u64,
     latest_block_hash: String,
@@ -168,6 +192,7 @@ fn derive_node_identity(p2p_listen: &str, role: NodeRole) -> Keypair {
     let role_tag = match role {
         NodeRole::Leader => b"leader".as_slice(),
         NodeRole::Replica => b"replica".as_slice(),
+        NodeRole::Validator => b"validator".as_slice(),
     };
     let seed = Hash::digest_domain(b"turing-node-id-v1", &[role_tag, p2p_listen.as_bytes()]);
     Keypair::from_seed(seed.0)
@@ -225,10 +250,21 @@ async fn main() {
         .map(ToOwned::to_owned)
         .collect();
 
-    let node_key = derive_node_identity(&args.p2p_listen, args.role);
+    let node_key = if args.role == NodeRole::Validator {
+        let idx = args.validator_index.unwrap_or(0) % 4;
+        Keypair::from_seed([100 + idx; 32])
+    } else {
+        derive_node_identity(&args.p2p_listen, args.role)
+    };
     let p2p = P2pHandle::start(&args.p2p_listen, node_key, store, &genesis, bootstrap_peers)
         .await
         .expect("start authenticated TCP P2P layer");
+
+    if args.role == NodeRole::Validator {
+        let idx = args.validator_index.unwrap_or(0) % 4;
+        p2p.enable_validator(Keypair::from_seed([100 + idx; 32]))
+            .await;
+    }
 
     let snap = p2p.status_snapshot().await;
     if args.role == NodeRole::Leader && snap.head_height == 0 {
@@ -289,15 +325,83 @@ async fn main() {
                     continue;
                 }
                 let snap = p2p_prod.status_snapshot().await;
+                let mut valid_txs = Vec::with_capacity(pending.len());
+                let mut trial = snap.state.clone();
+                let next_h = snap.head_height + 1;
+                trial.advance_to_height(next_h);
+                for tx in pending {
+                    let mut step = trial.clone();
+                    if step.apply_tx(&tx, next_h).is_ok() {
+                        trial = step;
+                        valid_txs.push(tx);
+                    }
+                }
+                if valid_txs.is_empty() {
+                    continue;
+                }
                 let mut cluster = LocalBftCluster::new(snap.state, make_devnet_validator_keys());
                 cluster.last_block_hash = snap.head_hash;
                 let ts = genesis_ts + (snap.head_height + 1) * block_ms;
-                if let Ok((block, _)) = cluster.commit_block(pending, ts, &[true, true, true, true])
+                if let Ok((block, _)) =
+                    cluster.commit_block(valid_txs, ts, &[true, true, true, true])
                 {
                     let _ = p2p_prod
                         .commit_and_broadcast_block(block, cluster.head_state().clone())
                         .await;
                 }
+            }
+        });
+    } else if args.role == NodeRole::Validator {
+        let idx = (args.validator_index.unwrap_or(0) % 4) as u64;
+        let p2p_val = p2p.clone();
+        let genesis_ts = genesis.genesis_timestamp_ms;
+        let block_ms = args.block_time_ms.max(200);
+        tokio::spawn(async move {
+            let mut ticker = interval(Duration::from_millis(block_ms));
+            loop {
+                ticker.tick().await;
+                let snap = p2p_val.status_snapshot().await;
+                let next_height = snap.head_height + 1;
+                if next_height % 4 != idx {
+                    continue;
+                }
+                let pending = if next_height == 1 {
+                    let step_seed = Hash::digest_domain(
+                        b"turing-epoch-vrf-step-v1",
+                        &[&snap.state.vrf_epoch_seed.0, &1u64.to_le_bytes()],
+                    );
+                    (0..4u8)
+                        .map(|i| {
+                            let kp = Keypair::from_seed([100 + i; 32]);
+                            let enc = make_devnet_enc_key(i);
+                            Transaction::new_signed(
+                                &kp,
+                                CHAIN_ID,
+                                0,
+                                0,
+                                TxPayload::SubmitGenesisBootstrapWork {
+                                    challenge_nonce: find_bootstrap_nonce(step_seed, kp.address()),
+                                    logit_merkle_root: Hash::digest(&[i + 1]),
+                                    output_hash: Hash::digest(&[i + 11]),
+                                    encryption_pubkey: enc.public_key(),
+                                    supported_models: vec![
+                                        "llama-3.3-70b-q4".to_string(),
+                                        "qwen-2.5-32b-q4".to_string(),
+                                        "deepseek-r1-32b-q4".to_string(),
+                                        "bge-large-en-v1.5".to_string(),
+                                    ],
+                                },
+                            )
+                        })
+                        .collect()
+                } else {
+                    p2p_val.drain_mempool().await
+                };
+                if pending.is_empty() {
+                    continue;
+                }
+                let ts = genesis_ts + next_height * block_ms;
+                let _ = p2p_val.propose_block(pending, ts).await;
             }
         });
     }
@@ -308,6 +412,9 @@ async fn main() {
         role: args.role,
         devnet_actions: args.devnet_actions,
         data_dir: args.data_dir.display().to_string(),
+        inference_backend: args.inference_backend,
+        inference_host: args.inference_host,
+        inference_model: args.inference_model,
         demo_agent_keys: Arc::new(RwLock::new(HashMap::new())),
         commit_lock,
     };
@@ -341,7 +448,7 @@ async fn main() {
     let addr: SocketAddr = args.listen.parse().expect("valid listen address");
     let loaded = p2p.status_snapshot().await;
     println!(
-        "turingd v0.4.0 ({:?}) | explorer=http://{addr}/ | p2p={} | height={} | db={}",
+        "turingd v0.5.0 ({:?}) | explorer=http://{addr}/ | p2p={} | height={} | db={}",
         args.role,
         p2p.local_addr(),
         loaded.head_height,
@@ -360,7 +467,7 @@ async fn explorer_ui() -> Html<&'static str> {
 async fn health() -> Json<Value> {
     Json(json!({
         "ok": true,
-        "version": "0.4.0",
+        "version": "0.5.0",
         "network": "turingchain.org",
         "ticker": "TRNG"
     }))
@@ -368,13 +475,16 @@ async fn health() -> Json<Value> {
 
 async fn status(State(app): State<AppState>) -> Json<StatusResponse> {
     let snap = app.p2p.status_snapshot().await;
+    let equivocations_detected = app.p2p.equivocations().await.len();
     let head = snap.state;
     Json(StatusResponse {
-        version: "0.4.0",
+        version: "0.5.0",
         chain_id: head.chain_id.clone(),
         domain: "turingchain.org",
         role: format!("{:?}", app.role).to_lowercase(),
         devnet_actions: app.role == NodeRole::Leader && app.devnet_actions,
+        inference_backend: format!("{:?}", app.inference_backend).to_lowercase(),
+        equivocations_detected,
         phase: format!("{:?}", head.phase),
         height: snap.head_height,
         latest_block_hash: snap.head_hash.to_hex(),
@@ -461,10 +571,40 @@ async fn get_tx_height(
     Path(hash_hex): Path<String>,
 ) -> Result<Json<Value>, StatusCode> {
     let hash = Hash::from_hex(&hash_hex).map_err(|_| StatusCode::BAD_REQUEST)?;
-    match app.p2p.store().get_tx_height(&hash).ok().flatten() {
-        Some(height) => Ok(Json(json!({ "tx_id": hash_hex, "block_height": height }))),
-        None => Err(StatusCode::NOT_FOUND),
+    let Some(height) = app.p2p.store().get_tx_height(&hash).ok().flatten() else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+    let mut detail = json!({
+        "tx_id": hash_hex,
+        "block_height": height,
+        "finalized": true,
+    });
+    if let Some(block) = app.p2p.store().get_block(height).ok().flatten() {
+        if let Some(tx) = block.transactions.iter().find(|t| t.tx_id() == hash) {
+            if let Some(obj) = detail.as_object_mut() {
+                obj.insert(
+                    "sender".to_string(),
+                    json!(tx.sender_pubkey.to_address().to_trng_string()),
+                );
+                match &tx.payload {
+                    TxPayload::Transfer { to, amount } => {
+                        obj.insert("payload_type".to_string(), json!("Transfer"));
+                        obj.insert("to".to_string(), json!(to.to_trng_string()));
+                        obj.insert("amount_trng".to_string(), json!(ops_to_trng(*amount)));
+                    }
+                    TxPayload::AgentSpend { to, amount, .. } => {
+                        obj.insert("payload_type".to_string(), json!("AgentSpend"));
+                        obj.insert("to".to_string(), json!(to.to_trng_string()));
+                        obj.insert("amount_trng".to_string(), json!(ops_to_trng(*amount)));
+                    }
+                    _ => {
+                        obj.insert("payload_type".to_string(), json!("Other"));
+                    }
+                }
+            }
+        }
     }
+    Ok(Json(detail))
 }
 
 async fn list_accounts(State(app): State<AppState>) -> Json<Value> {
@@ -867,15 +1007,27 @@ async fn devnet_run_compute(
     let worker_enc = make_devnet_enc_key(worker_idx as u8);
     let encrypted =
         encrypt_for_worker_and_auditor(prompt_bytes, &worker_enc.public_key(), None).unwrap();
-    let engine = BuiltinDeterministicTransformer;
     let spec = InferenceJobSpec {
         job_id,
         model_id: &req.model_id,
         seed: 20261230,
-        max_tokens: 10,
+        max_tokens: 64,
         compute_units: 20,
     };
-    let result = run_encrypted_worker_job(&engine, spec, &encrypted, &worker_enc).map_err(|e| {
+    let result = match app.inference_backend {
+        InferenceBackendKind::Builtin => {
+            let engine = BuiltinDeterministicTransformer;
+            run_encrypted_worker_job(&engine, spec, &encrypted, &worker_enc)
+        }
+        InferenceBackendKind::Openai => {
+            let mut backend = OpenAiCompatibleBackend::new(&app.inference_host);
+            if let Some(ref model_override) = app.inference_model {
+                backend = backend.with_model_override(model_override);
+            }
+            run_encrypted_worker_job(&backend, spec, &encrypted, &worker_enc)
+        }
+    }
+    .map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": e.to_string() })),
@@ -916,15 +1068,25 @@ async fn devnet_run_compute(
             Some(&aud_enc.public_key()),
         )
         .unwrap();
-        let (matched, aud_comm) =
-            audit_encrypted_job(&engine, spec, &enc_audit, &aud_enc, &result.commitment).map_err(
-                |e| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(json!({ "error": e.to_string() })),
-                    )
-                },
-            )?;
+        let (matched, aud_comm) = match app.inference_backend {
+            InferenceBackendKind::Builtin => {
+                let engine = BuiltinDeterministicTransformer;
+                audit_encrypted_job(&engine, spec, &enc_audit, &aud_enc, &result.commitment)
+            }
+            InferenceBackendKind::Openai => {
+                let mut backend = OpenAiCompatibleBackend::new(&app.inference_host);
+                if let Some(ref model_override) = app.inference_model {
+                    backend = backend.with_model_override(model_override);
+                }
+                audit_encrypted_job(&backend, spec, &enc_audit, &aud_enc, &result.commitment)
+            }
+        }
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": e.to_string() })),
+            )
+        })?;
 
         let snap3 = app.p2p.status_snapshot().await;
         let verdict_tx = Transaction::new_signed(

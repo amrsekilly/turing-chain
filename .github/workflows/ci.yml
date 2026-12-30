@@ -21,9 +21,11 @@ jobs:
         run: cargo test --workspace
       - name: Run live E2E protocol demo
         run: cargo run --bin turing-cli -- demo-e2e
+      - name: Run decentralized multi-validator BFT demo
+        run: cargo run --bin turing-cli -- bft-demo
       - name: Verify cryptoeconomic simulator
         run: python3 sim/turing_econ_sim.py --verify
-      - name: Check Python & TypeScript SDK syntax
+      - name: Check Python, TypeScript & MCP SDK syntax
         run: |
           python3 -m py_compile sdk/python/turing_agent/__init__.py sdk/python/turing_agent/client.py sdk/python/test_sdk.py
-          node --check site/app.js sdk/typescript/index.mjs sdk/typescript/test_sdk.mjs
+          node --check site/app.js sdk/typescript/index.mjs sdk/typescript/test_sdk.mjs sdk/mcp/server.mjs sdk/mcp/test_mcp.mjs

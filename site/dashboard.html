@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Turing Cloud Dashboard — Verifiable AI Gateway &amp; Agent Guardrails</title>
+  <meta name="description" content="Durable billing console, OpenAI-compatible SSE streaming playground, on-chain TRNG & local payment rail top-ups, and real-time Native Agent guardrail alerts." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2307090d'/%3E%3Cpath d='M16 20h32v8H36v20h-8V28H16z' fill='%233ef2b2'/%3E%3Ccircle cx='48' cy='44' r='5' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #05070b;
+      --surface: rgba(14, 19, 29, 0.9);
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #eef3fa;
+      --muted: #93a2b8;
+      --dim: #64748b;
+      --emerald: #3ef2b2;
+      --cyan: #38bdf8;
+      --amber: #fbbf24;
+      --danger: #fb7185;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+      --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(ellipse 75% 45% at 50% -10%, rgba(56,189,248,0.09), transparent 60%), var(--bg);
+      color: var(--text);
+      font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    code, .mono { font-family: var(--mono); }
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 20px 64px; }
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: rgba(5,7,11,0.88);
+      backdrop-filter: blur(12px);
+      position: sticky; top: 0; z-index: 40;
+    }
+    .topbar-inner {
+      max-width: 1200px; margin: 0 auto; padding: 14px 20px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-family: var(--display); font-weight: 700; letter-spacing: 0.06em; }
+    .ticker { font-family: var(--mono); font-size: 0.7rem; color: var(--emerald); background: rgba(62,242,178,0.12); border: 1px solid rgba(62,242,178,0.3); padding: 2px 7px; border-radius: 999px; }
+    .conn-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill { display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 0.72rem; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); }
+    .pill.live { color: var(--emerald); border-color: rgba(62,242,178,0.38); background: rgba(62,242,178,0.1); }
+    .pill.off { color: var(--amber); border-color: rgba(251,191,36,0.38); background: rgba(251,191,36,0.1); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    input, select, textarea {
+      background: #070b12; border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 0.78rem; width: 100%;
+    }
+    textarea { font-family: inherit; min-height: 76px; resize: vertical; }
+    .btn {
+      background: rgba(62,242,178,0.14); border: 1px solid rgba(62,242,178,0.38); color: #d1fae5;
+      border-radius: 8px; padding: 8px 14px; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover { background: rgba(62,242,178,0.24); }
+    .btn.primary { background: linear-gradient(135deg, #3ef2b2, #2dd4bf); color: #04150f; border: none; }
+    .btn.danger { background: rgba(251,113,133,0.12); border-color: rgba(251,113,133,0.4); color: #fecdd3; }
+    .btn.subtle { background: rgba(255,255,255,0.04); border-color: var(--border); color: var(--muted); text-decoration: none; }
+    .btn.sm { padding: 5px 10px; font-size: 0.74rem; }
+    .mode-tabs { display: flex; gap: 8px; margin: 22px 0 18px; flex-wrap: wrap; }
+    .mode-tab {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 10px; padding: 9px 18px; font-weight: 600; font-size: 0.86rem; cursor: pointer;
+    }
+    .mode-tab.active { background: rgba(62,242,178,0.13); border-color: var(--emerald); color: var(--emerald); }
+    .hidden { display: none !important; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+    .m-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .m-lbl { font-size: 0.72rem; color: var(--muted); }
+    .m-val { font-family: var(--display); font-size: 1.48rem; font-weight: 700; margin-top: 2px; }
+    .m-sub { font-family: var(--mono); font-size: 0.68rem; color: var(--dim); margin-top: 2px; }
+    .two-col { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; margin-bottom: 16px; }
+    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px; margin-bottom: 16px; }
+    .eyebrow { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.12em; color: var(--emerald); margin-bottom: 3px; }
+    h2 { font-family: var(--display); font-size: 1.18rem; margin-bottom: 12px; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 0.73rem; color: var(--muted); margin-bottom: 4px; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .out-box {
+      background: #06090f; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      font-family: var(--mono); font-size: 0.76rem; color: #dbeafe; margin-top: 10px; white-space: pre-wrap; word-break: break-word;
+    }
+    .kv { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid rgba(148,163,184,0.08); font-family: var(--mono); font-size: 0.74rem; }
+    .kv:last-child { border-bottom: none; }
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(148,163,184,0.1); font-family: var(--mono); }
+    th { color: var(--dim); font-size: 0.7rem; }
+    .note {
+      background: rgba(56,189,248,0.07); border: 1px solid rgba(56,189,248,0.28); border-radius: 12px;
+      padding: 12px 16px; font-size: 0.84rem; color: #bae6fd; margin-bottom: 16px;
+    }
+    @media (max-width: 900px) {
+      .metrics { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .two-col { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="https://turingchain.org">
+        <span>TURING CLOUD</span>
+        <span class="ticker">GATEWAY v0.5</span>
+      </a>
+      <div class="conn-bar">
+        <span class="pill off" id="gw-pill"><span class="dot"></span><span id="gw-status">CONNECTING</span></span>
+        <input id="gw-url" style="width:210px" aria-label="Gateway URL" />
+        <button class="btn sm" id="btn-refresh" type="button">Refresh</button>
+        <a class="btn sm subtle" href="explorer.html">Explorer</a>
+        <a class="btn sm subtle" href="https://turingchain.org">&larr; Home</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="mode-tabs">
+      <button class="mode-tab active" data-pane="customer" type="button">Developer Console</button>
+      <button class="mode-tab" data-pane="operator" type="button">Operator Revenue Console</button>
+    </div>
+
+    <div class="note">
+      <strong>Credibly Neutral Billing:</strong> Base L1 protocol tax is always <code>0%</code> (<code>X-Turing-L1-Protocol-Tax-Bps: 0</code>).
+      No Stripe account required &mdash; top up credits permissionlessly via finalized on-chain <code>TRNG</code> deposits or Egypt-friendly local rails (<strong>InstaPay, USDC, Paymob, or manual invoice</strong>).
+      All keys, balances, revenue, and alerts persist durably in ACID <code>redb</code>.
+    </div>
+
+    <!-- DEVELOPER CONSOLE -->
+    <div id="pane-customer">
+      <div class="panel">
+        <div class="row">
+          <div style="flex:1;min-width:240px">
+            <label class="m-lbl" for="cust-key">API Key (Bearer)</label>
+            <input id="cust-key" value="tg_dev_demo_key" />
+          </div>
+          <button class="btn" id="btn-load-usage" type="button" style="margin-top:16px">Load Account</button>
+        </div>
+      </div>
+
+      <section class="metrics">
+        <div class="m-card"><div class="m-lbl">Credit Balance</div><div class="m-val" id="c-bal">—</div><div class="m-sub" id="c-tier">tier: —</div></div>
+        <div class="m-card"><div class="m-lbl">Total Spent</div><div class="m-val" id="c-spent">—</div><div class="m-sub" id="c-reqs">requests: —</div></div>
+        <div class="m-card"><div class="m-lbl">Gateway Margin Paid</div><div class="m-val" id="c-fee">—</div><div class="m-sub" id="c-bps">bps: —</div></div>
+        <div class="m-card"><div class="m-lbl">L1 Protocol Tax</div><div class="m-val" style="color:var(--emerald)">0%</div><div class="m-sub">immutable credible neutrality</div></div>
+      </section>
+
+      <div class="two-col">
+        <section class="panel">
+          <div class="eyebrow">OPENAI-COMPATIBLE &middot; SSE STREAMING</div>
+          <h2>Verifiable Chat Playground</h2>
+          <div class="row" style="margin-bottom:10px">
+            <div style="flex:1"><label class="m-lbl" for="chat-model">Model</label>
+              <select id="chat-model">
+                <option value="qwen-2.5-32b-q4">qwen-2.5-32b-q4</option>
+                <option value="llama-3.3-70b-q4">llama-3.3-70b-q4</option>
+                <option value="deepseek-r1-32b-q4">deepseek-r1-32b-q4</option>
+                <option value="bge-large-en-v1.5">bge-large-en-v1.5</option>
+              </select>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;margin-top:16px;font-size:0.8rem;cursor:pointer">
+              <input id="chat-stream" type="checkbox" checked style="width:auto" />
+              <span>SSE Stream</span>
+            </label>
+          </div>
+          <div class="field"><label for="chat-prompt">Prompt</label><textarea id="chat-prompt">Summarize how Turing Chain blocks prompt-injection drains.</textarea></div>
+          <button class="btn primary" id="btn-chat" type="button" style="width:100%">Run Verifiable Inference</button>
+          <div class="out-box" id="chat-out">Output and cryptographic proof will appear here.</div>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">PERMISSIONLESS TOP-UP &middot; ZERO STRIPE</div>
+          <h2>Credit via On-Chain TRNG Deposit</h2>
+          <p style="font-size:0.82rem;color:var(--muted);margin-bottom:10px">
+            Send <code>TRNG</code> with <code>turing-cli wallet transfer</code>, then submit the finalized transaction hash below to credit your API key idempotently.
+          </p>
+          <div class="field"><label for="topup-tx">Finalized TRNG Tx ID (hex)</label><input id="topup-tx" placeholder="e.g. 63a4540e..." /></div>
+          <div class="field"><label for="topup-amt">Amount (TRNG)</label><input id="topup-amt" type="number" step="0.1" min="0.1" value="5" /></div>
+          <button class="btn" id="btn-topup-trng" type="button" style="width:100%">Verify On-Chain &amp; Credit Key</button>
+          <div class="out-box" id="topup-out">Waiting for deposit hash.</div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="eyebrow">REAL-TIME GUARDRAILS</div>
+        <h2>Your Blocked Agent Alerts</h2>
+        <div class="tbl-wrap" id="cust-alerts"></div>
+      </section>
+    </div>
+
+    <!-- OPERATOR CONSOLE -->
+    <div id="pane-operator" class="hidden">
+      <div class="panel">
+        <div class="row">
+          <div style="flex:1;min-width:240px">
+            <label class="m-lbl" for="admin-token">Admin Token (<code>X-Admin-Token</code>)</label>
+            <input id="admin-token" type="password" value="dev-admin-change-me" />
+          </div>
+          <button class="btn primary" id="btn-load-admin" type="button" style="margin-top:16px">Load Revenue Console</button>
+        </div>
+      </div>
+
+      <section class="metrics">
+        <div class="m-card"><div class="m-lbl">Operator Margin Revenue</div><div class="m-val" style="color:var(--emerald)" id="o-rev">—</div><div class="m-sub" id="o-fee">fee: —</div></div>
+        <div class="m-card"><div class="m-lbl">Gross Processed</div><div class="m-val" id="o-gross">—</div><div class="m-sub" id="o-reqs">requests: —</div></div>
+        <div class="m-card"><div class="m-lbl">Active API Keys</div><div class="m-val" id="o-keys">—</div><div class="m-sub" id="o-topups">topups: —</div></div>
+        <div class="m-card"><div class="m-lbl">Guardrail Alerts</div><div class="m-val" id="o-alerts">—</div><div class="m-sub">L1 tax: 0 bps</div></div>
+      </section>
+
+      <div class="two-col">
+        <section class="panel">
+          <div class="eyebrow">ISSUE CUSTOMER KEY</div>
+          <h2>Create API Key</h2>
+          <div class="field"><label for="new-label">Customer / Team Label</label><input id="new-label" placeholder="acme-agents" /></div>
+          <div class="field"><label for="new-credits">Starter Credits (USD)</label><input id="new-credits" type="number" step="0.5" min="0" value="5" /></div>
+          <button class="btn primary" id="btn-create-key" type="button" style="width:100%">Create Key</button>
+          <div class="out-box" id="new-key-out">New secret key will appear once upon creation.</div>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">LOCAL PAYMENT RAILS (EGYPT-FRIENDLY)</div>
+          <h2>Manual / Rail Credit Top-Up</h2>
+          <div class="field"><label for="cr-key-id">Target Key ID</label><input id="cr-key-id" placeholder="key_..." /></div>
+          <div class="row">
+            <div class="field" style="flex:1"><label for="cr-rail">Payment Rail</label>
+              <select id="cr-rail">
+                <option value="instapay">InstaPay (Egypt)</option>
+                <option value="usdc">USDC Stablecoin</option>
+                <option value="paymob">Paymob</option>
+                <option value="trng">On-Chain TRNG</option>
+                <option value="manual">Manual Invoice</option>
+              </select>
+            </div>
+            <div class="field" style="flex:1"><label for="cr-usd">Amount (USD)</label><input id="cr-usd" type="number" step="0.5" min="0.1" value="10" /></div>
+          </div>
+          <div class="field"><label for="cr-ref">Unique Reference / Receipt ID</label><input id="cr-ref" placeholder="instapay-2026-0001" /></div>
+          <button class="btn" id="btn-apply-credit" type="button" style="width:100%">Credit Account Idempotently</button>
+          <div class="out-box" id="cr-out">Credits survive gateway restarts via redb.</div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="eyebrow">API KEYS &amp; BALANCES</div>
+        <h2>Issued Keys</h2>
+        <div class="tbl-wrap" id="admin-keys"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      const gwUrlEl = document.getElementById("gw-url");
+      const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+      gwUrlEl.value = isLocal ? window.location.origin : "http://127.0.0.1:8787";
+      const base = () => gwUrlEl.value.trim().replace(/\/+$/, "");
+      const money = (v) => (typeof v === "number" ? `$${v.toFixed(4)}` : "—");
+      const keyHeaders = () => ({ Authorization: `Bearer ${document.getElementById("cust-key").value.trim()}` });
+      const adminHeaders = () => ({ "X-Admin-Token": document.getElementById("admin-token").value.trim() });
+
+      async function checkHealth() {
+        const pill = document.getElementById("gw-pill");
+        const st = document.getElementById("gw-status");
+        try {
+          const h = await fetch(`${base()}/health`).then((r) => r.json());
+          pill.className = "pill live";
+          st.textContent = `ONLINE · v${h.version} · ${h.operator_fee_bps}bps`;
+        } catch {
+          pill.className = "pill off";
+          st.textContent = "OFFLINE";
+        }
+      }
+
+      async function loadCustomer() {
+        await checkHealth();
+        try {
+          const u = await fetch(`${base()}/v1/billing/usage`, { headers: keyHeaders() }).then((r) => r.json());
+          if (u.error) throw new Error(u.error.message || u.error);
+          document.getElementById("c-bal").textContent = money(u.credit_balance_usd);
+          document.getElementById("c-tier").textContent = `tier: ${u.tier} · ${u.key_id}`;
+          document.getElementById("c-spent").textContent = money(u.total_spent_usd);
+          document.getElementById("c-reqs").textContent = `requests: ${u.requests_count}`;
+          document.getElementById("c-fee").textContent = money(u.operator_fee_paid_usd);
+          document.getElementById("c-bps").textContent = `margin: ${u.operator_fee_bps} bps`;
+
+          const al = await fetch(`${base()}/v1/alerts`, { headers: keyHeaders() }).then((r) => r.json());
+          const rows = (al.alerts || []).map((a) => `<tr><td>${a.action}</td><td>${a.agent_address.slice(0,12)}…</td><td>${a.reason}</td></tr>`).join("");
+          document.getElementById("cust-alerts").innerHTML = `<table><thead><tr><th>Action</th><th>Agent</th><th>Reason</th></tr></thead><tbody>${rows || `<tr><td colspan="3">No blocked guardrail alerts yet</td></tr>`}</tbody></table>`;
+        } catch (err) {
+          document.getElementById("c-bal").textContent = "ERR";
+          document.getElementById("cust-alerts").textContent = String(err.message || err);
+        }
+      }
+
+      async function loadAdmin() {
+        await checkHealth();
+        const s = await fetch(`${base()}/v1/billing/summary`, { headers: adminHeaders() }).then((r) => r.json());
+        if (s.error) { alert(s.error.message || s.error); return; }
+        document.getElementById("o-rev").textContent = money(s.total_operator_revenue_usd);
+        document.getElementById("o-fee").textContent = `margin: ${s.operator_fee_bps} bps`;
+        document.getElementById("o-gross").textContent = money(s.total_gross_usd);
+        document.getElementById("o-reqs").textContent = `requests: ${s.total_requests}`;
+        document.getElementById("o-keys").textContent = String(s.active_keys);
+        document.getElementById("o-topups").textContent = `topups: ${s.total_topups}`;
+        document.getElementById("o-alerts").textContent = String(s.total_alerts);
+
+        const kdata = await fetch(`${base()}/v1/admin/keys`, { headers: adminHeaders() }).then((r) => r.json());
+        const rows = (kdata.keys || []).map((k) =>
+          `<tr><td>${k.key_id}</td><td>${k.label}</td><td>${money(k.credit_balance_usd)}</td><td>${k.requests_count}</td><td>${k.active ? "ACTIVE" : "REVOKED"}</td><td>${k.active ? `<button class="btn sm danger" data-revoke="${k.key_id}" type="button">Revoke</button>` : ""}</td></tr>`
+        ).join("");
+        document.getElementById("admin-keys").innerHTML = `<table><thead><tr><th>Key ID</th><th>Label</th><th>Balance</th><th>Reqs</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows || `<tr><td colspan="6">No keys yet</td></tr>`}</tbody></table>`;
+        document.querySelectorAll("[data-revoke]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            await fetch(`${base()}/v1/admin/keys/${btn.dataset.revoke}/revoke`, { method: "POST", headers: adminHeaders() });
+            loadAdmin();
+          });
+        });
+      }
+
+      document.getElementById("btn-chat").addEventListener("click", async () => {
+        const model = document.getElementById("chat-model").value;
+        const prompt = document.getElementById("chat-prompt").value;
+        const stream = document.getElementById("chat-stream").checked;
+        const out = document.getElementById("chat-out");
+        out.textContent = "Running verifiable inference…";
+        const res = await fetch(`${base()}/v1/chat/completions`, {
+          method: "POST",
+          headers: { ...keyHeaders(), "Content-Type": "application/json" },
+          body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], stream }),
+        });
+        if (!res.ok) { out.textContent = await res.text(); return; }
+        if (!stream) {
+          const data = await res.json();
+          out.textContent = `${data.choices[0].message.content}\n\nlogit_root: ${data.turing_verification.logit_merkle_root}\nfee: ${data.turing_billing.operator_fee_bps} bps ($${data.turing_billing.operator_fee_usd}) | L1 tax: 0 bps`;
+          loadCustomer();
+          return;
+        }
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buf = "", full = "", proof = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          const parts = buf.split("\n\n");
+          buf = parts.pop() || "";
+          for (const part of parts) {
+            const line = part.trim();
+            if (!line.startsWith("data: ")) continue;
+            const raw = line.slice(6);
+            if (raw === "[DONE]") continue;
+            const chunk = JSON.parse(raw);
+            const delta = chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content;
+            if (delta) full += delta;
+            if (chunk.turing_verification) {
+              proof = `\n\nlogit_root: ${chunk.turing_verification.logit_merkle_root}\nfee: ${chunk.turing_billing.operator_fee_bps} bps | L1 tax: 0 bps`;
+            }
+            out.textContent = full + proof;
+          }
+        }
+        loadCustomer();
+      });
+
+      document.getElementById("btn-topup-trng").addEventListener("click", async () => {
+        const tx_id = document.getElementById("topup-tx").value.trim();
+        const amount_trng = Number(document.getElementById("topup-amt").value);
+        const r = await fetch(`${base()}/v1/billing/topup/trng`, {
+          method: "POST",
+          headers: { ...keyHeaders(), "Content-Type": "application/json" },
+          body: JSON.stringify({ tx_id, amount_trng }),
+        }).then((x) => x.json());
+        document.getElementById("topup-out").textContent = JSON.stringify(r, null, 2);
+        loadCustomer();
+      });
+
+      document.getElementById("btn-create-key").addEventListener("click", async () => {
+        const label = document.getElementById("new-label").value.trim() || "team-key";
+        const initial_credits_usd = Number(document.getElementById("new-credits").value);
+        const r = await fetch(`${base()}/v1/admin/keys`, {
+          method: "POST",
+          headers: { ...adminHeaders(), "Content-Type": "application/json" },
+          body: JSON.stringify({ label, initial_credits_usd }),
+        }).then((x) => x.json());
+        document.getElementById("new-key-out").textContent = JSON.stringify(r, null, 2);
+        if (r.key_id) document.getElementById("cr-key-id").value = r.key_id;
+        loadAdmin();
+      });
+
+      document.getElementById("btn-apply-credit").addEventListener("click", async () => {
+        const body = {
+          key_id: document.getElementById("cr-key-id").value.trim(),
+          payment_rail: document.getElementById("cr-rail").value,
+          amount_usd: Number(document.getElementById("cr-usd").value),
+          reference_id: document.getElementById("cr-ref").value.trim(),
+        };
+        const r = await fetch(`${base()}/v1/admin/credits`, {
+          method: "POST",
+          headers: { ...adminHeaders(), "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }).then((x) => x.json());
+        document.getElementById("cr-out").textContent = JSON.stringify(r, null, 2);
+        loadAdmin();
+      });
+
+      document.querySelectorAll(".mode-tab").forEach((t) => {
+        t.addEventListener("click", () => {
+          document.querySelectorAll(".mode-tab").forEach((x) => x.classList.remove("active"));
+          t.classList.add("active");
+          const pane = t.dataset.pane;
+          document.getElementById("pane-customer").classList.toggle("hidden", pane !== "customer");
+          document.getElementById("pane-operator").classList.toggle("hidden", pane !== "operator");
+          if (pane === "operator") loadAdmin(); else loadCustomer();
+        });
+      });
+
+      document.getElementById("btn-load-usage").addEventListener("click", loadCustomer);
+      document.getElementById("btn-load-admin").addEventListener("click", loadAdmin);
+      document.getElementById("btn-refresh").addEventListener("click", () => { checkHealth(); loadCustomer(); });
+      loadCustomer();
+    })();
+  </script>
+</body>
+</html>

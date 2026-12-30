@@ -3,7 +3,7 @@ name = "turing-gateway"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "OpenAI-compatible verifiable AI gateway & transparent opt-in billing layer for Turing Chain (TRNG)"
+description = "Durable OpenAI-compatible Verifiable AI Gateway with SSE streaming, built-in dashboard, and permissionless TRNG / local payment rail billing for Turing Chain"
 
 [[bin]]
 name = "turing-gateway"
@@ -19,3 +19,7 @@ serde_json.workspace = true
 hex.workspace = true
 blake3.workspace = true
 thiserror.workspace = true
+redb.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -98,4 +98,6 @@ export class TuringAgentClient {
   freezeAgent(agentAddress: string): Promise<AgentActionResponse>;
   billingUsage(): Promise<Record<string, unknown>>;
   listAlerts(): Promise<{ alerts: Array<Record<string, unknown>> }>;
+  topupTrng(txId: string, amountTrng: number): Promise<Record<string, unknown>>;
+  chatCompletionStream(options?: ChatCompletionOptions): AsyncGenerator<Record<string, unknown>>;
 }

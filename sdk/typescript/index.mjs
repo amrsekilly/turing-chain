@@ -155,4 +155,69 @@ export class TuringAgentClient {
     const { data } = await this._request("GET", "/v1/alerts");
     return data;
   }
+
+  /**
+   * Permissionlessly credits the caller's API key from a finalized on-chain `TRNG` tx.
+   */
+  async topupTrng(txId, amountTrng) {
+    const { data } = await this._request("POST", "/v1/billing/topup/trng", {
+      tx_id: txId,
+      amount_trng: amountTrng,
+    });
+    return data;
+  }
+
+  /**
+   * Streams verifiable AI tokens via OpenAI-compatible Server-Sent Events (`stream: true`).
+   * Yields each parsed `chat.completion.chunk` object until `data: [DONE]`.
+   */
+  async *chatCompletionStream({
+    model = "qwen-2.5-32b-q4",
+    prompt,
+    messages,
+    maxTokens,
+    temperature = 0.0,
+    agentAddress,
+  } = {}) {
+    const resolvedMessages =
+      messages && messages.length > 0
+        ? messages
+        : [{ role: "user", content: prompt || "" }];
+    const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        Accept: "text/event-stream",
+        Authorization: `Bearer ${this.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        messages: resolvedMessages,
+        max_tokens: maxTokens,
+        temperature,
+        agent_address: agentAddress,
+        stream: true,
+      }),
+    });
+    if (!res.ok) {
+      throw new TuringApiError(`HTTP ${res.status}`, res.status, await res.text());
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop() || "";
+      for (const part of parts) {
+        const line = part.trim();
+        if (!line.startsWith("data: ")) continue;
+        const payload = line.slice(6).trim();
+        if (payload === "[DONE]") return;
+        yield JSON.parse(payload);
+      }
+    }
+  }
 }

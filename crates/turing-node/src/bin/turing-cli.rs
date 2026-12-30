@@ -34,6 +34,81 @@ enum Commands {
     DemoE2e,
     /// Run a live multi-node TCP P2P gossip, crash-restart persistence, and catch-up sync demo.
     P2pDemo,
+    /// Run a live 4-validator decentralized TCP P2P BFT consensus demo (round-robin + f=1 fault).
+    BftDemo,
+    /// Client-side Ed25519 wallet (keys stay local; signed transactions submitted to `POST /tx`).
+    Wallet {
+        #[command(subcommand)]
+        action: WalletCmd,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum WalletCmd {
+    /// Generate a local Ed25519 wallet JSON file (0600 permissions on Unix).
+    Keygen {
+        #[arg(long)]
+        out: String,
+    },
+    /// Query balance and nonce for a `trng1...` address.
+    Balance {
+        #[arg(long, default_value = "http://127.0.0.1:8545")]
+        node: String,
+        #[arg(long)]
+        address: String,
+    },
+    /// Sign and submit a `Transfer` transaction from a local wallet file.
+    Transfer {
+        #[arg(long, default_value = "http://127.0.0.1:8545")]
+        node: String,
+        #[arg(long)]
+        wallet: String,
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        amount: f64,
+    },
+    /// Sign and submit a `CreateAgentAccount` transaction from an owner wallet file.
+    CreateAgent {
+        #[arg(long, default_value = "http://127.0.0.1:8545")]
+        node: String,
+        #[arg(long)]
+        wallet: String,
+        #[arg(long)]
+        agent_address: String,
+        #[arg(long)]
+        funding: f64,
+        #[arg(long)]
+        max_per_tx: f64,
+        #[arg(long)]
+        max_per_window: f64,
+        #[arg(long)]
+        allowed_recipient: String,
+    },
+    /// Sign and submit an `AgentSpend` transaction using an agent wallet file.
+    AgentSpend {
+        #[arg(long, default_value = "http://127.0.0.1:8545")]
+        node: String,
+        #[arg(long)]
+        wallet: String,
+        #[arg(long)]
+        agent_address: String,
+        #[arg(long)]
+        to: String,
+        #[arg(long)]
+        amount: f64,
+    },
+    /// Sign and submit a `FreezeAgentAccount` kill-switch transaction from the owner wallet.
+    FreezeAgent {
+        #[arg(long, default_value = "http://127.0.0.1:8545")]
+        node: String,
+        #[arg(long)]
+        wallet: String,
+        #[arg(long)]
+        agent_address: String,
+        #[arg(long)]
+        frozen: bool,
+    },
 }
 
 fn fmt_trng(ops: u128) -> String {
@@ -81,7 +156,380 @@ fn main() {
         }
         Commands::DemoE2e => run_demo_e2e(),
         Commands::P2pDemo => run_p2p_demo(),
+        Commands::BftDemo => run_bft_demo(),
+        Commands::Wallet { action } => run_wallet_cmd(action),
     }
+}
+
+fn trng_to_ops(trng: f64) -> u128 {
+    if !trng.is_finite() || trng <= 0.0 {
+        return 0;
+    }
+    (trng * (OPS_PER_TRNG as f64)).round() as u128
+}
+
+fn http_json_blocking(
+    base_url: &str,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+) -> serde_json::Value {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let rest = trimmed
+        .strip_prefix("http://")
+        .expect("wallet --node must use http://host:port");
+    let (host_port, base_path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let full_path = format!("{base_path}{path}");
+    let body_bytes = body
+        .map(|b| serde_json::to_vec(b).expect("serialize JSON"))
+        .unwrap_or_default();
+    let mut req = format!(
+        "{method} {full_path} HTTP/1.1\r\nHost: {host_port}\r\nAccept: application/json\r\nConnection: close\r\n"
+    );
+    if body.is_some() {
+        req.push_str("Content-Type: application/json\r\n");
+        req.push_str(&format!("Content-Length: {}\r\n", body_bytes.len()));
+    }
+    req.push_str("\r\n");
+    let mut stream = TcpStream::connect(host_port).expect("connect to turingd node");
+    stream.write_all(req.as_bytes()).expect("send HTTP request");
+    if !body_bytes.is_empty() {
+        stream.write_all(&body_bytes).expect("send HTTP body");
+    }
+    let mut resp = Vec::new();
+    stream.read_to_end(&mut resp).expect("read HTTP response");
+    let split = resp
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("valid HTTP response headers");
+    let raw_body = &resp[split + 4..];
+    serde_json::from_slice(raw_body).unwrap_or_else(
+        |_| serde_json::json!({ "raw": String::from_utf8_lossy(raw_body).to_string() }),
+    )
+}
+
+fn load_wallet_keypair(path: &str) -> Keypair {
+    let text = std::fs::read_to_string(path).expect("read wallet JSON file");
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("parse wallet JSON");
+    let seed_hex = parsed["seed_hex"]
+        .as_str()
+        .expect("wallet JSON missing seed_hex");
+    let bytes = hex::decode(seed_hex).expect("valid hex seed");
+    assert_eq!(bytes.len(), 32, "wallet seed must be 32 bytes");
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&bytes);
+    Keypair::from_seed(seed)
+}
+
+fn fetch_nonce_and_height(node: &str, addr: &str) -> (u64, u64) {
+    let acct = http_json_blocking(node, "GET", &format!("/accounts/{addr}"), None);
+    let nonce = acct["account"]["nonce"].as_u64().unwrap_or(0);
+    let st = http_json_blocking(node, "GET", "/status", None);
+    let height = st["height"].as_u64().unwrap_or(1);
+    (nonce, height)
+}
+
+fn submit_signed_tx(node: &str, tx: &Transaction) {
+    let payload = serde_json::to_value(tx).expect("serialize Transaction");
+    let resp = http_json_blocking(node, "POST", "/tx", Some(&payload));
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "local_tx_id": tx.tx_id().to_hex(),
+            "node_response": resp,
+        }))
+        .unwrap()
+    );
+}
+
+fn run_wallet_cmd(cmd: WalletCmd) {
+    match cmd {
+        WalletCmd::Keygen { out } => {
+            let kp = Keypair::generate();
+            let data = serde_json::json!({
+                "address": kp.address().to_trng_string(),
+                "ed25519_pubkey": kp.public_key().to_hex(),
+                "seed_hex": hex::encode(kp.secret_bytes()),
+            });
+            std::fs::write(&out, serde_json::to_string_pretty(&data).unwrap())
+                .expect("write wallet file");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o600));
+            }
+            println!(
+                "Wallet created at {out}\naddress: {}",
+                kp.address().to_trng_string()
+            );
+        }
+        WalletCmd::Balance { node, address } => {
+            let acct = http_json_blocking(&node, "GET", &format!("/accounts/{address}"), None);
+            println!("{}", serde_json::to_string_pretty(&acct).unwrap());
+        }
+        WalletCmd::Transfer {
+            node,
+            wallet,
+            to,
+            amount,
+        } => {
+            let kp = load_wallet_keypair(&wallet);
+            let recipient = Address::from_trng_string(&to).expect("valid recipient trng1 address");
+            let (nonce, _) = fetch_nonce_and_height(&node, &kp.address().to_trng_string());
+            let tx = Transaction::new_signed(
+                &kp,
+                CHAIN_ID,
+                nonce,
+                0,
+                TxPayload::Transfer {
+                    to: recipient,
+                    amount: trng_to_ops(amount),
+                },
+            );
+            submit_signed_tx(&node, &tx);
+        }
+        WalletCmd::CreateAgent {
+            node,
+            wallet,
+            agent_address,
+            funding,
+            max_per_tx,
+            max_per_window,
+            allowed_recipient,
+        } => {
+            let kp = load_wallet_keypair(&wallet);
+            let agent = Address::from_trng_string(&agent_address).expect("valid agent address");
+            let vendor =
+                Address::from_trng_string(&allowed_recipient).expect("valid recipient address");
+            let (nonce, height) = fetch_nonce_and_height(&node, &kp.address().to_trng_string());
+            let tx = Transaction::new_signed(
+                &kp,
+                CHAIN_ID,
+                nonce,
+                0,
+                TxPayload::CreateAgentAccount {
+                    agent_address: agent,
+                    initial_funding: trng_to_ops(funding),
+                    policy: AgentPolicy {
+                        max_per_tx: trng_to_ops(max_per_tx),
+                        max_per_window: trng_to_ops(max_per_window),
+                        window_blocks: 50,
+                        allowed_recipients: vec![vendor],
+                        allowed_models: vec![
+                            "llama-3.3-70b-q4".to_string(),
+                            "qwen-2.5-32b-q4".to_string(),
+                            "deepseek-r1-32b-q4".to_string(),
+                            "bge-large-en-v1.5".to_string(),
+                        ],
+                        expires_at_height: height + 10_000,
+                        frozen: false,
+                    },
+                },
+            );
+            submit_signed_tx(&node, &tx);
+        }
+        WalletCmd::AgentSpend {
+            node,
+            wallet,
+            agent_address,
+            to,
+            amount,
+        } => {
+            let kp = load_wallet_keypair(&wallet);
+            let agent = Address::from_trng_string(&agent_address).expect("valid agent address");
+            let recipient = Address::from_trng_string(&to).expect("valid recipient address");
+            let (nonce, _) = fetch_nonce_and_height(&node, &kp.address().to_trng_string());
+            let tx = Transaction::new_signed(
+                &kp,
+                CHAIN_ID,
+                nonce,
+                0,
+                TxPayload::AgentSpend {
+                    agent_address: agent,
+                    to: recipient,
+                    amount: trng_to_ops(amount),
+                },
+            );
+            submit_signed_tx(&node, &tx);
+        }
+        WalletCmd::FreezeAgent {
+            node,
+            wallet,
+            agent_address,
+            frozen,
+        } => {
+            let kp = load_wallet_keypair(&wallet);
+            let agent = Address::from_trng_string(&agent_address).expect("valid agent address");
+            let (nonce, _) = fetch_nonce_and_height(&node, &kp.address().to_trng_string());
+            let tx = Transaction::new_signed(
+                &kp,
+                CHAIN_ID,
+                nonce,
+                0,
+                TxPayload::FreezeAgentAccount {
+                    agent_address: agent,
+                    frozen,
+                },
+            );
+            submit_signed_tx(&node, &tx);
+        }
+    }
+}
+
+fn run_bft_demo() {
+    let rt = tokio::runtime::Runtime::new().expect("start tokio runtime");
+    rt.block_on(async {
+        use tempfile::TempDir;
+        use tokio::time::{sleep, Duration};
+        use turing_p2p::P2pHandle;
+        use turing_storage::ChainStore;
+
+        println!("==================================================================");
+        println!("  TURING CHAIN (TRNG) v0.5 — DECENTRALIZED MULTI-VALIDATOR BFT");
+        println!("  4 TCP Sockets | ProposeBlock + PrecommitVotes | f=1 Fault Tolerant");
+        println!("==================================================================\n");
+
+        let genesis = GenesisConfig::canonical();
+        let dirs: Vec<TempDir> = (0..4).map(|_| TempDir::new().unwrap()).collect();
+        let keys: Vec<Keypair> = (0..4u8).map(|i| Keypair::from_seed([100 + i; 32])).collect();
+
+        let v0 = P2pHandle::start(
+            "127.0.0.1:0",
+            keys[0].clone(),
+            ChainStore::open(dirs[0].path().join("v0.redb")).unwrap(),
+            &genesis,
+            vec![],
+        )
+        .await
+        .unwrap();
+        v0.enable_validator(keys[0].clone()).await;
+        let v1 = P2pHandle::start(
+            "127.0.0.1:0",
+            keys[1].clone(),
+            ChainStore::open(dirs[1].path().join("v1.redb")).unwrap(),
+            &genesis,
+            vec![v0.local_addr().to_string()],
+        )
+        .await
+        .unwrap();
+        v1.enable_validator(keys[1].clone()).await;
+        let v2 = P2pHandle::start(
+            "127.0.0.1:0",
+            keys[2].clone(),
+            ChainStore::open(dirs[2].path().join("v2.redb")).unwrap(),
+            &genesis,
+            vec![v0.local_addr().to_string(), v1.local_addr().to_string()],
+        )
+        .await
+        .unwrap();
+        v2.enable_validator(keys[2].clone()).await;
+        let v3 = P2pHandle::start(
+            "127.0.0.1:0",
+            keys[3].clone(),
+            ChainStore::open(dirs[3].path().join("v3.redb")).unwrap(),
+            &genesis,
+            vec![
+                v0.local_addr().to_string(),
+                v1.local_addr().to_string(),
+                v2.local_addr().to_string(),
+            ],
+        )
+        .await
+        .unwrap();
+        v3.enable_validator(keys[3].clone()).await;
+
+        sleep(Duration::from_millis(250)).await;
+        println!(
+            "[1/3] 4 independent validators meshed: v0={}, v1={}, v2={}, v3={}",
+            v0.local_addr(),
+            v1.local_addr(),
+            v2.local_addr(),
+            v3.local_addr()
+        );
+
+        let step_seed = Hash::digest_domain(
+            b"turing-epoch-vrf-step-v1",
+            &[
+                &v0.status_snapshot().await.state.vrf_epoch_seed.0,
+                &1u64.to_le_bytes(),
+            ],
+        );
+        let b1_txs: Vec<Transaction> = (0..4u8)
+            .map(|i| {
+                let kp = Keypair::from_seed([100 + i; 32]);
+                let enc = EncryptionKeypair::from_seed([150 + i; 32]);
+                Transaction::new_signed(
+                    &kp,
+                    CHAIN_ID,
+                    0,
+                    0,
+                    TxPayload::SubmitGenesisBootstrapWork {
+                        challenge_nonce: find_bootstrap_nonce(step_seed, kp.address()),
+                        logit_merkle_root: Hash::digest(&[i + 1]),
+                        output_hash: Hash::digest(&[i + 11]),
+                        encryption_pubkey: enc.public_key(),
+                        supported_models: vec!["qwen-2.5-32b-q4".to_string()],
+                    },
+                )
+            })
+            .collect();
+        v0.propose_block(b1_txs, genesis.genesis_timestamp_ms + 800)
+            .await
+            .unwrap();
+        sleep(Duration::from_millis(350)).await;
+        println!("[2/3] Block #1 bootstrapped via decentralized TCP ProposeBlock + 4/4 votes");
+
+        // Take validator 3 offline (f = 1) and rotate proposer to validator 1 -> validator 2.
+        v3.disable_validator().await;
+        let tx2 = Transaction::new_signed(
+            &keys[0],
+            CHAIN_ID,
+            1,
+            0,
+            TxPayload::Transfer {
+                to: keys[1].address(),
+                amount: 3 * OPS_PER_TRNG,
+            },
+        );
+        v1.propose_block(vec![tx2], genesis.genesis_timestamp_ms + 1600)
+            .await
+            .unwrap();
+        sleep(Duration::from_millis(350)).await;
+
+        let tx3 = Transaction::new_signed(
+            &keys[1],
+            CHAIN_ID,
+            1,
+            0,
+            TxPayload::Transfer {
+                to: keys[2].address(),
+                amount: 2 * OPS_PER_TRNG,
+            },
+        );
+        v2.propose_block(vec![tx3], genesis.genesis_timestamp_ms + 2400)
+            .await
+            .unwrap();
+        sleep(Duration::from_millis(350)).await;
+
+        let s0 = v0.status_snapshot().await;
+        let s1 = v1.status_snapshot().await;
+        let s2 = v2.status_snapshot().await;
+        assert_eq!(s0.head_height, 3);
+        assert_eq!(s0.state.compute_state_root(), s1.state.compute_state_root());
+        assert_eq!(s1.state.compute_state_root(), s2.state.compute_state_root());
+        println!(
+            "[3/3] Blocks #2 (proposer=v1) & #3 (proposer=v2) finalized with v3 OFFLINE | height={} | state_root={}",
+            s0.head_height,
+            &s0.state.compute_state_root().to_hex()[..24]
+        );
+        println!("\nDECENTRALIZED MULTI-VALIDATOR BFT VERIFIED.");
+    });
 }
 
 fn run_p2p_demo() {

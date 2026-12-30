@@ -43,8 +43,21 @@ const usage = await client.billingUsage();
 assert.equal(usage.l1_protocol_tax_bps, 0);
 assert.ok(usage.requests_count >= 1);
 
+let streamedText = "";
+let streamedProof = null;
+for await (const chunk of client.chatCompletionStream({
+  model: "qwen-2.5-32b-q4",
+  prompt: "Stream deterministic verification proof",
+})) {
+  const delta = chunk.choices?.[0]?.delta?.content;
+  if (delta) streamedText += delta;
+  if (chunk.turing_verification) streamedProof = chunk.turing_verification;
+}
+assert.ok(streamedText.length > 0, "expected streamed tokens");
+assert.ok(streamedProof && streamedProof.logit_merkle_root, "expected proof in final SSE chunk");
+
 console.log(
   `TS SDK OK | job=${completion.turing_verification.job_id.slice(0, 12)} | ` +
     `fee=${completion.turing_billing.operator_fee_bps}bps | ` +
-    `l1_tax=0bps | alerts=${alerts.alerts.length}`
+    `l1_tax=0bps | stream=OK | alerts=${alerts.alerts.length}`
 );

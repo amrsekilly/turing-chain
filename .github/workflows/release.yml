@@ -10,44 +10,37 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-linux:
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            name: linux-x86_64
-          - os: macos-14
-            target: aarch64-apple-darwin
-            name: macos-arm64
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binaries
-        run: cargo build --release --target ${{ matrix.target }} --bin turingd --bin turing-cli --bin turing-gateway
-      - name: Package release archive
+      - name: Build Linux release binaries
+        run: cargo build --release --target x86_64-unknown-linux-gnu --bin turingd --bin turing-cli --bin turing-gateway
+      - name: Package release & SDK archives
         shell: bash
         run: |
-          PKG="turing-chain-${{ github.ref_name }}-${{ matrix.name }}"
+          TAG="${{ github.ref_name }}"
+          PKG="turing-chain-${TAG}-linux-x86_64"
           mkdir -p "dist/${PKG}"
-          cp "target/${{ matrix.target }}/release/turingd" "dist/${PKG}/"
-          cp "target/${{ matrix.target }}/release/turing-cli" "dist/${PKG}/"
-          cp "target/${{ matrix.target }}/release/turing-gateway" "dist/${PKG}/"
+          cp "target/x86_64-unknown-linux-gnu/release/turingd" "dist/${PKG}/"
+          cp "target/x86_64-unknown-linux-gnu/release/turing-cli" "dist/${PKG}/"
+          cp "target/x86_64-unknown-linux-gnu/release/turing-gateway" "dist/${PKG}/"
           cp README.md WHITEPAPER.md LICENSE-MIT LICENSE-APACHE "dist/${PKG}/"
           tar -czf "${PKG}.tar.gz" -C dist "${PKG}"
+
+          tar -czf "turing-chain-${TAG}-sdks.tar.gz" sdk/typescript sdk/python sdk/mcp
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
+          name: linux-and-sdks
           path: "*.tar.gz"
 
   publish:
-    needs: build
+    needs: build-linux
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

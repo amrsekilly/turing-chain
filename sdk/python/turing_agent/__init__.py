@@ -3,4 +3,4 @@ from __future__ import annotations
 from .client import TuringAgentClient, TuringApiError
 
 __all__ = ["TuringAgentClient", "TuringApiError"]
-__version__ = "0.4.0"
+__version__ = "0.5.0"

@@ -147,3 +147,53 @@ class TuringAgentClient:
     def list_alerts(self) -> Dict[str, Any]:
         data, _ = self._request("GET", "/v1/alerts")
         return data
+
+    def topup_trng(self, tx_id: str, amount_trng: float) -> Dict[str, Any]:
+        """Credit API key idempotently from a finalized on-chain TRNG deposit tx."""
+        data, _ = self._request(
+            "POST",
+            "/v1/billing/topup/trng",
+            {"tx_id": tx_id, "amount_trng": amount_trng},
+        )
+        return data
+
+    def chat_completion_stream(
+        self,
+        model: str = "qwen-2.5-32b-q4",
+        prompt: Optional[str] = None,
+        messages: Optional[List[Dict[str, str]]] = None,
+        max_tokens: Optional[int] = None,
+        temperature: float = 0.0,
+        agent_address: Optional[str] = None,
+    ):
+        """Yield OpenAI-compatible SSE `chat.completion.chunk` dicts until `[DONE]`."""
+        resolved_messages = messages or [{"role": "user", "content": prompt or ""}]
+        payload: Dict[str, Any] = {
+            "model": model,
+            "messages": resolved_messages,
+            "temperature": temperature,
+            "stream": True,
+        }
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+        if agent_address is not None:
+            payload["agent_address"] = agent_address
+        req = urllib.request.Request(
+            url=f"{self.base_url}/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Accept": "text/event-stream",
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8").strip()
+                if not line.startswith("data: "):
+                    continue
+                data_str = line[6:].strip()
+                if data_str == "[DONE]":
+                    break
+                yield json.loads(data_str)

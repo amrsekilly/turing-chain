@@ -48,6 +48,7 @@
         <a href="#agent-guard">Agent Guard</a>
         <a href="#economics">Economics</a>
         <a href="#cloud-sdk">Cloud &amp; SDK</a>
+        <a href="dashboard.html">Dashboard</a>
         <a href="explorer.html">Live Explorer</a>
         <a href="#genesis">Genesis</a>
         <a class="nav-gh" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">GitHub ↗</a>
@@ -68,7 +69,7 @@
       <div class="hero-copy reveal">
         <div class="pill-badge">
           <span class="pulse-dot"></span>
-          <span>v0.4.0 AI GATEWAY &amp; AGENT SDK &middot; 0% PRE-MINE &middot; 21M HARD CAP</span>
+          <span>v0.5.0 P2P BFT &middot; STREAMING GATEWAY &amp; MCP &middot; 0% PRE-MINE &middot; 21M CAP</span>
         </div>
 
         <h1>
@@ -623,8 +624,9 @@
         <h2>Turing Cloud Gateway &amp; 5-Line Agent SDKs.</h2>
         <p class="section-sub">
           The base <code>TRNG</code> Layer-1 stays 100% pure forever (0% pre-mine, 0% hardcoded founder tax).
-          Self-host <code>turingd</code> for free, or opt into <code>turing-gateway</code> for OpenAI-compatible
-          endpoints, API keys, Stripe-ready USD billing, transparent routing margin, and guardrail alerts.
+          Self-host <code>turingd</code> for free, or opt into durable <code>turing-gateway</code> (ACID <code>redb</code>) for
+          OpenAI-compatible SSE streaming, live Ollama/vLLM inference, permissionless <strong>on-chain <code>TRNG</code></strong>
+          or local payment rails (<strong>InstaPay, USDC, Paymob</strong>), built-in <code>/dashboard</code>, and the MCP server.
         </p>
       </div>
 
@@ -666,13 +668,13 @@
           <span class="pricing-tag emerald">TURING CLOUD</span>
           <h3>Managed AI Gateway</h3>
           <div class="pricing-price">5% <span>routing margin</span></div>
-          <p class="muted">Opt-in hosted OpenAI-compatible API with API keys, USD/Stripe credits, and guardrail alerts.</p>
+          <p class="muted">Durable <code>redb</code> gateway with SSE streaming, <code>/dashboard</code> UI, on-chain <code>TRNG</code> &amp; local payment rails.</p>
           <ul class="pricing-list">
-            <li>Drop-in <code>/v1/chat/completions</code></li>
-            <li>Disclosed per-request fee headers</li>
-            <li>Real-time prompt-injection webhooks</li>
+            <li>Drop-in <code>/v1/chat/completions</code> + SSE stream</li>
+            <li>On-chain <code>TRNG</code>, InstaPay &amp; USDC top-ups</li>
+            <li>Real-time prompt-injection webhooks &amp; MCP</li>
           </ul>
-          <a class="btn primary" href="https://github.com/amrsekilly/turing-chain/releases" target="_blank" rel="noopener">Run Gateway v0.4</a>
+          <a class="btn primary" href="dashboard.html">Open Dashboard</a>
         </article>
 
         <article class="pricing-card spotlight-card">
@@ -789,9 +791,9 @@
           <p>Durable <code>redb</code> storage, Ed25519-authenticated TCP P2P gossip &amp; catch-up sync, multi-process <code>turingd</code>, and cubic scarcity float curve.</p>
         </article>
         <article class="road-card active spotlight-card reveal" data-delay="140">
-          <span class="road-phase">PHASE 2 &middot; LIVE IN v0.3 &ndash; v0.4</span>
-          <h3>Explorer, AI Gateway &amp; Agent SDKs</h3>
-          <p>Built-in web block explorer, 3-node Docker testnet, OpenAI-compatible <code>turing-gateway</code> with transparent opt-in billing, and 5-line TS/Python SDKs.</p>
+          <span class="road-phase">PHASE 2 &middot; LIVE IN v0.3 &ndash; v0.5</span>
+          <h3>P2P BFT, Streaming Gateway &amp; MCP</h3>
+          <p>Multi-validator TCP P2P BFT, durable <code>redb</code> gateway with SSE streaming &amp; Ollama/vLLM, signed CLI wallet, <code>/dashboard</code>, and MCP server.</p>
         </article>
         <article class="road-card spotlight-card reveal" data-delay="200">
           <span class="road-phase">PHASE 3 &middot; LAUNCH</span>
@@ -817,7 +819,7 @@
       </div>
     </div>
     <div class="container footer-disclaimer">
-      v0.4.0 is an experimental, open-source reference implementation for peer review and testnet evolution. It has not undergone third-party mainnet security audits yet.
+      v0.5.0 is an experimental, open-source reference implementation for peer review and testnet evolution. It has not undergone third-party mainnet security audits yet.
     </div>
   </footer>
 

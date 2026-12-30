@@ -201,6 +201,12 @@ pub struct Keypair {
     signing_key: SigningKey,
 }
 
+impl Clone for Keypair {
+    fn clone(&self) -> Self {
+        Self::from_seed(self.signing_key.to_bytes())
+    }
+}
+
 impl Keypair {
     /// Generates a fresh keypair from the OS CSPRNG.
     pub fn generate() -> Self {

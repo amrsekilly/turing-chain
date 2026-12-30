@@ -161,12 +161,18 @@
     <div class="topbar-inner">
       <a class="brand" href="https://turingchain.org">
         <span>TURING CHAIN</span>
-        <span class="ticker">EXPLORER v0.3</span>
+        <span class="ticker">EXPLORER v0.5</span>
       </a>
       <div class="conn-bar">
         <span class="status-pill off" id="conn-pill"><span class="dot"></span><span id="conn-text">CONNECTING</span></span>
+        <select class="rpc-input" id="rpc-preset" style="width:148px" aria-label="Network preset">
+          <option value="local">Localhost :8545</option>
+          <option value="testnet">Public Testnet</option>
+          <option value="custom">Custom RPC</option>
+        </select>
         <input class="rpc-input" id="rpc-url" aria-label="Node RPC URL" />
         <button class="btn sm" id="btn-connect" type="button">Refresh</button>
+        <a class="btn sm subtle" href="dashboard.html" style="text-decoration:none">Dashboard</a>
         <a class="btn sm subtle" href="https://turingchain.org" style="text-decoration:none">&larr; Home</a>
       </div>
     </div>
@@ -259,13 +265,38 @@ cargo run --bin turingd -- --role leader --data-dir .turing-n1 --listen 127.0.0.
       </div>
       <div class="tbl-wrap" id="exp-table"></div>
     </section>
+
+    <!-- Client-Side Signed Raw Transaction Submitter -->
+    <section class="panel" style="margin-top:18px">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">NON-CUSTODIAL &middot; POST /tx</div>
+          <h2>Submit Client-Signed Transaction</h2>
+        </div>
+        <span class="badge active">ED25519 VERIFIED</span>
+      </div>
+      <p style="font-size:0.82rem;color:var(--muted);margin-bottom:10px">
+        Keep private keys offline with <code>turing-cli wallet keygen --out my.wallet.json</code> and paste any signed transaction JSON below (or broadcast directly with <code>turing-cli wallet transfer</code>).
+      </p>
+      <div class="field" style="margin-bottom:10px">
+        <textarea id="in-raw-tx" placeholder='{"chain_id":"turing-mainnet-1","sender_pubkey":"...","nonce":0,"fee":0,"payload":{...},"signature":"..."}'></textarea>
+      </div>
+      <button class="btn primary" id="btn-submit-raw-tx" type="button">Broadcast Signed Tx to Mempool</button>
+      <div id="raw-tx-msg" class="mono" style="font-size:0.74rem;color:var(--muted);margin-top:8px"></div>
+    </section>
   </main>
 
   <script>
     (() => {
       const rpcInput = document.getElementById("rpc-url");
+      const rpcPreset = document.getElementById("rpc-preset");
       const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
       rpcInput.value = isLocal ? window.location.origin : "http://127.0.0.1:8545";
+      rpcPreset.addEventListener("change", () => {
+        if (rpcPreset.value === "local") rpcInput.value = "http://127.0.0.1:8545";
+        if (rpcPreset.value === "testnet") rpcInput.value = "https://rpc.turingchain.org";
+        fetchAll();
+      });
 
       let activeTab = "blocks";
       let cache = { blocks: [], peers: [], accounts: [], jobs: [], agents: [] };
@@ -458,6 +489,25 @@ cargo run --bin turingd -- --role leader --data-dir .turing-n1 --listen 127.0.0.
           activeTab = t.dataset.tab;
           renderTable();
         });
+      });
+
+      document.getElementById("btn-submit-raw-tx").addEventListener("click", async () => {
+        const msg = document.getElementById("raw-tx-msg");
+        try {
+          const tx = JSON.parse(document.getElementById("in-raw-tx").value);
+          const out = await postJson("/tx", tx);
+          if (out.accepted) {
+            msg.style.color = "var(--emerald)";
+            msg.textContent = `Accepted into mempool (tx_id=${short(out.tx_id, 10)})`;
+            fetchAll();
+          } else {
+            msg.style.color = "var(--danger)";
+            msg.textContent = out.error || "Rejected by node";
+          }
+        } catch (err) {
+          msg.style.color = "var(--danger)";
+          msg.textContent = `Invalid JSON: ${err.message || err}`;
+        }
       });
 
       fetchAll();

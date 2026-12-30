@@ -85,10 +85,14 @@ services:
       - "0.0.0.0:8787"
       - "--node-url"
       - "http://node1:8545"
+      - "--data-dir"
+      - "/data"
       - "--operator-fee-bps"
       - "500"
     ports:
       - "8787:8787"
+    volumes:
+      - gateway_data:/data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/health"]
       interval: 5s
@@ -99,3 +103,4 @@ volumes:
   node1_data:
   node2_data:
   node3_data:
+  gateway_data:
