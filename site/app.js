@@ -731,7 +731,278 @@
   }
 
   // ------------------------------------------------------------------
-  // 11. Copy-to-Clipboard Quickstart Buttons
+  // 11. Plain-English "How It Works" Interactive Story Demo
+  // ------------------------------------------------------------------
+  const storyTabs = document.querySelectorAll(".story-tab");
+  const storyCopy = document.getElementById("story-copy");
+  const storyStage = document.getElementById("story-stage");
+  const storyBarFill = document.getElementById("story-bar-fill");
+  const storyPlayBtn = document.getElementById("story-play-btn");
+  const storyPlayIcon = document.getElementById("story-play-icon");
+  const storyPlayLabel = document.getElementById("story-play-label");
+  const storyNextBtn = document.getElementById("story-next-btn");
+
+  const storyState = {
+    step: 0,
+    playing: false,
+    timer: null,
+    pickedGpu: 1, // 0=Alex, 1=Maya, 2=Kenji
+    auditMode: "honest",
+    tasksRun: 0,
+    burnedTrng: 0,
+  };
+
+  const gpuOwners = [
+    { name: "Alex", city: "Cairo", flag: "🇪🇬" },
+    { name: "Maya", city: "Berlin", flag: "🇩🇪" },
+    { name: "Kenji", city: "Tokyo", flag: "🇯🇵" },
+  ];
+
+  const storyCopies = [
+    {
+      tag: "STEP 1 OF 4 · SAFE AI ALLOWANCE",
+      title: "Give your AI a debit card — not your bank vault.",
+      body: "Sarah wants an AI assistant to summarize documents and book research. Instead of handing it her entire wallet, she creates a safe allowance right on Turing Chain: <strong>$5 max per task</strong>, <strong>$20 per day</strong>, and a <strong>one-tap freeze button</strong>.",
+      why: "<strong>Why it matters:</strong> Even if a scammer tricks the AI with a sneaky prompt, the network itself refuses any payment over the limit or to an unknown person.",
+    },
+    {
+      tag: "STEP 2 OF 4 · PRIVATE & FAIR ROUTING",
+      title: "Her request goes to a random computer — completely locked.",
+      body: "Sarah&rsquo;s prompt is locked inside a private digital envelope that stays off the public ledger. Instead of letting anyone rig the system by paying themselves, Turing Chain <strong>spins a fair random picker</strong> to hand the job to a real computer owner anywhere in the world.",
+      why: "<strong>Why it matters:</strong> Your prompts stay private, nobody can game fake jobs to print free coins, and everyday computer owners earn money powering real AI.",
+    },
+    {
+      tag: "STEP 3 OF 4 · SURPRISE QUALITY CHECK",
+      title: "Honest workers get paid. Cheaters lose their deposit.",
+      body: "Every computer owner puts down a refundable security deposit before working. Turing Chain runs <strong>surprise spot-checks</strong> using a second independent computer. If the answers match, the worker gets paid. If someone got lazy or faked the AI, they&rsquo;re caught red-handed.",
+      why: "<strong>Why it matters:</strong> Cheating costs 50&times; more than the job is worth. Half the cheater&rsquo;s deposit is burned forever, half rewards the honest checker, and Sarah gets refunded.",
+    },
+    {
+      tag: "STEP 4 OF 4 · REAL SCARCITY",
+      title: "Bitcoin&rsquo;s 21 million limit — powered by useful work.",
+      body: "Like Bitcoin, only <strong>21,000,000 TRNG</strong> can ever exist, and <strong>0% went to insiders or VCs</strong>. Unlike Bitcoin, energy goes toward real AI tasks instead of wasted guessing games &mdash; and every single AI job burns a tiny fee forever.",
+      why: "<strong>Why it matters:</strong> As more people and AI apps use the network, demand grows while coins get permanently removed from circulation &mdash; making TRNG naturally scarcer over time.",
+    },
+  ];
+
+  function stopStoryTimer() {
+    if (storyState.timer) {
+      clearInterval(storyState.timer);
+      storyState.timer = null;
+    }
+    storyState.playing = false;
+    if (storyPlayBtn) {
+      storyPlayBtn.classList.remove("playing");
+      storyPlayIcon.textContent = "▶";
+      storyPlayLabel.textContent = "Play Story";
+    }
+  }
+
+  function renderStoryStage(idx) {
+    if (!storyStage) return;
+    if (idx === 0) {
+      storyStage.innerHTML = `
+        <div class="allowance-card" id="sc-card">
+          <div class="ac-top">
+            <span>SARAH&rsquo;S AI WALLET</span>
+            <span class="ac-badge">PROTECTED</span>
+          </div>
+          <div class="ac-title">AI Travel &amp; Research Assistant</div>
+          <div class="ac-limits">
+            <span>Max / task: <strong>$5</strong></span>
+            <span>Daily cap: <strong>$20</strong></span>
+            <span>Instant Freeze: <strong>ON</strong></span>
+          </div>
+        </div>
+        <button class="story-action-btn danger" id="sc-trick-btn" type="button">
+          &#x26A0; Try tricking the AI into sending $500 to a scammer
+        </button>
+        <div class="story-result" id="sc-trick-result">
+          Waiting for action &mdash; click the button above to test the safety lock.
+        </div>
+      `;
+      const trickBtn = document.getElementById("sc-trick-btn");
+      const card = document.getElementById("sc-card");
+      const result = document.getElementById("sc-trick-result");
+      trickBtn.addEventListener("click", () => {
+        stopStoryTimer();
+        card.classList.remove("blocked");
+        void card.offsetWidth;
+        card.classList.add("blocked");
+        result.className = "story-result blocked";
+        result.innerHTML = "<strong>&#x1F6E1; Blocked instantly!</strong> The AI tried to send $500 to an unapproved account, so Turing Chain refused it before a single cent moved. Sarah&rsquo;s savings stay untouched.";
+      });
+      return;
+    }
+
+    if (idx === 1) {
+      const picked = gpuOwners[storyState.pickedGpu];
+      storyStage.innerHTML = `
+        <div class="picker-lane">
+          <div class="picker-sender">
+            <span style="font-size:1.6rem">&#x1F469;&#x200D;&#x1F4BB;</span>
+            <span>Sarah</span>
+          </div>
+          <div class="picker-envelope">
+            <span class="env-icon flying" id="sc-env">&#x1F512;</span>
+          </div>
+          <div class="picker-sender">
+            <span style="font-size:1.6rem">${picked.flag}</span>
+            <span>${picked.name}</span>
+          </div>
+        </div>
+        <div class="gpu-grid">
+          ${gpuOwners.map((g, i) => `
+            <div class="gpu-node ${i === storyState.pickedGpu ? "picked" : ""}">
+              <div style="font-size:1.2rem">${g.flag}</div>
+              <div class="gpu-name">${g.name}</div>
+              <div class="gpu-city">${g.city} ${i === storyState.pickedGpu ? "· Picked!" : ""}</div>
+            </div>
+          `).join("")}
+        </div>
+        <button class="story-action-btn" id="sc-spin-btn" type="button">
+          &#x1F3B2; Spin Random Computer Picker
+        </button>
+        <div class="story-result" id="sc-spin-result">
+          Assigned randomly to <strong>${picked.name} in ${picked.city}</strong>. Only ${picked.name} can unlock Sarah&rsquo;s private message to run the AI.
+        </div>
+      `;
+      document.getElementById("sc-spin-btn").addEventListener("click", () => {
+        stopStoryTimer();
+        let next = Math.floor(Math.random() * gpuOwners.length);
+        if (next === storyState.pickedGpu) next = (next + 1) % gpuOwners.length;
+        storyState.pickedGpu = next;
+        renderStoryStage(1);
+      });
+      return;
+    }
+
+    if (idx === 2) {
+      const honest = storyState.auditMode === "honest";
+      storyStage.innerHTML = `
+        <div class="audit-toggle">
+          <button class="audit-btn honest ${honest ? "active" : ""}" id="sc-honest-btn" type="button">
+            &#x2705; Watch Honest Maya
+          </button>
+          <button class="audit-btn cheat ${!honest ? "active" : ""}" id="sc-cheat-btn" type="button">
+            &#x274C; Watch Cheating Bob
+          </button>
+        </div>
+        <div class="audit-outcome ${honest ? "good" : "bad"}">
+          ${honest ? `
+            <div class="audit-row"><span>What Maya did</span><strong class="good">Ran the real AI model</strong></div>
+            <div class="audit-row"><span>Surprise check result</span><strong class="good">100% Match &#x2713;</strong></div>
+            <div class="audit-row"><span>Maya&rsquo;s wallet</span><strong class="good">Paid + earned new TRNG</strong></div>
+            <div class="audit-row"><span>Sarah&rsquo;s result</span><strong>Private, verified answer</strong></div>
+          ` : `
+            <div class="audit-row"><span>What Bob did</span><strong class="bad">Sent a cheap fake answer</strong></div>
+            <div class="audit-row"><span>Surprise check result</span><strong class="bad">Mismatch caught! &#x2717;</strong></div>
+            <div class="audit-row"><span>Bob&rsquo;s deposit</span><strong class="bad">Lost 50&times; security deposit</strong></div>
+            <div class="audit-row"><span>Where deposit goes</span><strong>50% burned &middot; 50% to honest checker</strong></div>
+            <div class="audit-row"><span>Sarah&rsquo;s money</span><strong class="good">Refunded automatically</strong></div>
+          `}
+        </div>
+      `;
+      document.getElementById("sc-honest-btn").addEventListener("click", () => {
+        stopStoryTimer();
+        storyState.auditMode = "honest";
+        renderStoryStage(2);
+      });
+      document.getElementById("sc-cheat-btn").addEventListener("click", () => {
+        stopStoryTimer();
+        storyState.auditMode = "cheat";
+        renderStoryStage(2);
+      });
+      return;
+    }
+
+    const burnPct = Math.min(100, (storyState.burnedTrng / 2000) * 100);
+    storyStage.innerHTML = `
+      <div class="vs-grid">
+        <div class="vs-card">
+          <h4>Bitcoin (2009)</h4>
+          <p>21M max supply. 0% insiders.<br />Uses power on random math puzzles.</p>
+        </div>
+        <div class="vs-card tc">
+          <h4>Turing Chain</h4>
+          <p>21M max supply. 0% insiders.<br />Uses power on <strong>real AI</strong> + burns fees.</p>
+        </div>
+      </div>
+      <div class="burn-box">
+        <div class="burn-head">
+          <span>AI Tasks Processed: <strong>${storyState.tasksRun.toLocaleString()}</strong></span>
+          <span>TRNG Burned Forever: <strong>${storyState.burnedTrng.toFixed(0)} TRNG</strong></span>
+        </div>
+        <div class="meter-track">
+          <div class="meter-fill" style="width:${burnPct}%;background:linear-gradient(90deg,#fbbf24,#fb7185)"></div>
+        </div>
+        <div class="spend-sub">
+          <span>New coins minted stay capped below burned fees</span>
+          <span>Max ever: <strong>21,000,000</strong></span>
+        </div>
+      </div>
+      <button class="story-action-btn" id="sc-burn-btn" type="button">
+        &#x1F525; Run 10,000 Real AI Tasks
+      </button>
+    `;
+    document.getElementById("sc-burn-btn").addEventListener("click", () => {
+      stopStoryTimer();
+      storyState.tasksRun += 10000;
+      storyState.burnedTrng += 200;
+      renderStoryStage(3);
+    });
+  }
+
+  function renderStoryStep(idx) {
+    storyState.step = idx % storyCopies.length;
+    const c = storyCopies[storyState.step];
+    storyTabs.forEach((btn, i) => {
+      btn.classList.toggle("active", i === storyState.step);
+      btn.setAttribute("aria-selected", String(i === storyState.step));
+    });
+    if (storyBarFill) {
+      storyBarFill.style.width = `${((storyState.step + 1) / storyCopies.length) * 100}%`;
+    }
+    if (storyCopy) {
+      storyCopy.innerHTML = `
+        <span class="story-step-tag">${c.tag}</span>
+        <h3>${c.title}</h3>
+        <p>${c.body}</p>
+        <div class="story-why">${c.why}</div>
+      `;
+    }
+    renderStoryStage(storyState.step);
+  }
+
+  if (storyCopy && storyStage) {
+    storyTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        stopStoryTimer();
+        renderStoryStep(Number(tab.dataset.story));
+      });
+    });
+    storyNextBtn?.addEventListener("click", () => {
+      stopStoryTimer();
+      renderStoryStep(storyState.step + 1);
+    });
+    storyPlayBtn?.addEventListener("click", () => {
+      if (storyState.playing) {
+        stopStoryTimer();
+        return;
+      }
+      storyState.playing = true;
+      storyPlayBtn.classList.add("playing");
+      storyPlayIcon.textContent = "❚❚";
+      storyPlayLabel.textContent = "Pause";
+      storyState.timer = setInterval(() => {
+        renderStoryStep(storyState.step + 1);
+      }, 6500);
+    });
+    renderStoryStep(0);
+  }
+
+  // ------------------------------------------------------------------
+  // 12. Copy-to-Clipboard Quickstart Buttons
   // ------------------------------------------------------------------
   document.querySelectorAll(".copy-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {

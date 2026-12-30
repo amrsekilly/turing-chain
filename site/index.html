@@ -43,11 +43,11 @@
       </a>
 
       <nav class="nav-links" id="nav-links" aria-label="Primary">
+        <a href="#how-it-works">How It Works</a>
         <a href="#architecture">Architecture</a>
         <a href="#agent-guard">Agent Guard</a>
         <a href="#economics">Economics</a>
         <a href="#crates">Crates</a>
-        <a href="#blood-sdk">Blood SDK</a>
         <a href="#genesis">Genesis</a>
         <a class="nav-gh" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">GitHub ↗</a>
       </nav>
@@ -83,9 +83,9 @@
         </p>
 
         <div class="cta-row">
-          <a class="btn primary" href="#agent-guard">Try Live Sandbox</a>
+          <a class="btn primary" href="#how-it-works">See How It Works (60s)</a>
           <a class="btn secondary" href="https://github.com/amrsekilly/turing-chain/blob/main/WHITEPAPER.md" target="_blank" rel="noopener">Read Whitepaper</a>
-          <a class="btn ghost" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">Explore Source &rarr;</a>
+          <a class="btn ghost" href="#agent-guard">Technical Sandbox &rarr;</a>
         </div>
 
         <div class="hero-metrics" aria-label="Key Protocol Invariants">
@@ -151,6 +151,85 @@
   </div>
 
   <main>
+    <!-- Plain-English Interactive "How It Works" Story Demo -->
+    <section id="how-it-works" class="section container story-section">
+      <div class="section-head reveal">
+        <p class="eyebrow">HOW IT WORKS &mdash; NO CRYPTO JARGON</p>
+        <h2>Bitcoin wastes power on puzzles.<br />Turing Chain powers real AI &mdash; and pays you for it.</h2>
+        <p class="section-sub">
+          Follow one everyday moment: Sarah&rsquo;s AI assistant buys an AI task, a computer owner gets
+          paid in TRNG, and a cheater gets caught automatically.
+        </p>
+      </div>
+
+      <div class="story-shell spotlight-card reveal" id="story-shell">
+        <div class="story-topbar">
+          <div class="story-tabs" id="story-tabs" role="tablist" aria-label="How Turing Chain works steps">
+            <button class="story-tab active" data-story="0" role="tab" aria-selected="true" type="button">
+              <span class="st-num">1</span><span>Safe AI Allowance</span>
+            </button>
+            <button class="story-tab" data-story="1" role="tab" aria-selected="false" type="button">
+              <span class="st-num">2</span><span>Real AI Work</span>
+            </button>
+            <button class="story-tab" data-story="2" role="tab" aria-selected="false" type="button">
+              <span class="st-num">3</span><span>Surprise Check</span>
+            </button>
+            <button class="story-tab" data-story="3" role="tab" aria-selected="false" type="button">
+              <span class="st-num">4</span><span>Why It&rsquo;s Scarce</span>
+            </button>
+          </div>
+
+          <div class="story-controls">
+            <button class="story-ctrl-btn" id="story-play-btn" type="button">
+              <span id="story-play-icon">&#x25B6;</span>
+              <span id="story-play-label">Play Story</span>
+            </button>
+            <button class="story-ctrl-btn primary-soft" id="story-next-btn" type="button">Next &rarr;</button>
+          </div>
+        </div>
+
+        <div class="story-bar" aria-hidden="true">
+          <div class="story-bar-fill" id="story-bar-fill"></div>
+        </div>
+
+        <div class="story-grid" id="story-grid">
+          <div class="story-copy" id="story-copy">
+            <!-- Populated by app.js -->
+          </div>
+          <div class="story-stage" id="story-stage" aria-live="polite">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+      </div>
+
+      <div class="benefits-grid reveal" data-delay="80">
+        <article class="benefit-card spotlight-card">
+          <div class="benefit-emoji" aria-hidden="true">&#x1FA99;</div>
+          <h3>For Everyday Holders</h3>
+          <p>
+            Only <strong>21 million TRNG</strong> can ever exist &mdash; and <strong>0% went to insiders or VCs</strong>.
+            Every time someone uses AI on the network, a tiny fee is burned forever, making remaining coins scarcer.
+          </p>
+        </article>
+        <article class="benefit-card spotlight-card">
+          <div class="benefit-emoji" aria-hidden="true">&#x1F5A5;&#xFE0F;</div>
+          <h3>For Computer Owners</h3>
+          <p>
+            Instead of burning electricity solving meaningless math puzzles, your computer earns TRNG by
+            running <strong>real, useful open-source AI</strong> that people and apps actually pay for.
+          </p>
+        </article>
+        <article class="benefit-card spotlight-card">
+          <div class="benefit-emoji" aria-hidden="true">&#x1F6E1;&#xFE0F;</div>
+          <h3>For Anyone Using AI</h3>
+          <p>
+            Give your AI assistant a <strong>safe spending allowance</strong> &mdash; just like a debit card
+            with a daily limit and a one-tap freeze button. Even if a scammer tricks the AI, your savings stay locked.
+          </p>
+        </article>
+      </div>
+    </section>
+
     <!-- Core Pillars Bento Grid -->
     <section class="section container">
       <div class="section-head reveal">
