@@ -1,6 +1,7 @@
 # One-command 3-node persistent P2P Turing Chain (TRNG) testnet
 # Usage: docker compose up --build
 # Live Explorer UI: http://127.0.0.1:8545/
+# OpenAI-Compatible AI Gateway: http://127.0.0.1:8787/v1
 
 services:
   node1:
@@ -71,6 +72,28 @@ services:
       - "9003:9001"
     volumes:
       - node3_data:/data
+
+  gateway:
+    build: .
+    container_name: turing-gateway
+    depends_on:
+      node1:
+        condition: service_healthy
+    entrypoint: ["turing-gateway"]
+    command:
+      - "--listen"
+      - "0.0.0.0:8787"
+      - "--node-url"
+      - "http://node1:8545"
+      - "--operator-fee-bps"
+      - "500"
+    ports:
+      - "8787:8787"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
   node1_data:

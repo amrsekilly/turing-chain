@@ -23,3 +23,7 @@ jobs:
         run: cargo run --bin turing-cli -- demo-e2e
       - name: Verify cryptoeconomic simulator
         run: python3 sim/turing_econ_sim.py --verify
+      - name: Check Python & TypeScript SDK syntax
+        run: |
+          python3 -m py_compile sdk/python/turing_agent/__init__.py sdk/python/turing_agent/client.py sdk/python/test_sdk.py
+          node --check site/app.js sdk/typescript/index.mjs sdk/typescript/test_sdk.mjs

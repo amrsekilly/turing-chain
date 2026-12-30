@@ -1567,12 +1567,74 @@ input[type="range"]::-webkit-slider-thumb {
 .benefit-card h3 { font-size: 1.12rem; margin-bottom: 8px; }
 .benefit-card p { color: var(--muted); font-size: 0.92rem; line-height: 1.6; }
 
+/* Turing Cloud Pricing Cards */
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.pricing-card {
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pricing-card.featured {
+  border-color: rgba(62, 242, 178, 0.48);
+  background: linear-gradient(180deg, rgba(62, 242, 178, 0.08), rgba(11, 16, 25, 0.92));
+}
+
+.pricing-tag {
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--muted);
+}
+
+.pricing-tag.emerald { background: rgba(62, 242, 178, 0.16); color: var(--emerald); }
+.pricing-tag.cyan { background: rgba(56, 189, 248, 0.16); color: var(--cyan); }
+
+.pricing-price {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.pricing-price span {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.pricing-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.86rem;
+  color: #cbd5e1;
+  margin: 4px 0 12px;
+  flex: 1;
+}
+
+.pricing-list li::before { content: "✓ "; color: var(--emerald); }
+
 /* Responsive */
 @media (max-width: 980px) {
   .hero-grid, .sandbox-grid, .econ-grid, .genesis-grid, .flow-detail, .crate-view, .story-grid {
     grid-template-columns: 1fr;
   }
-  .benefits-grid { grid-template-columns: 1fr; }
+  .benefits-grid, .pricing-grid { grid-template-columns: 1fr; }
   .bento-grid { grid-template-columns: 1fr; }
   .bento-card.wide { grid-column: auto; }
   .flow-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }

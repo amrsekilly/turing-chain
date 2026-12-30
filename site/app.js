@@ -602,12 +602,24 @@
       summary: "Reference validator & HTTP REST devnet node (`turingd`) plus full live developer CLI (`turing-cli`).",
       deps: "axum, tokio, clap, all turing-* crates",
       items: [
-        "turingd: 4-validator local BFT devnet on 127.0.0.1:8545",
+        "turingd: durable multi-node P2P node + embedded Explorer UI",
         "REST endpoints: /health, /status, /genesis, /models, /jobs, /tx",
-        "turing-cli genesis | keygen | demo-e2e",
+        "turing-cli genesis | keygen | demo-e2e | p2p-demo",
         "Zero-mock end-to-end cryptographic verification runner",
       ],
       url: "https://github.com/amrsekilly/turing-chain/tree/main/crates/turing-node",
+    },
+    {
+      name: "turing-gateway",
+      summary: "Opt-in OpenAI-compatible Verifiable AI Gateway with API keys, USD/Stripe billing hooks, transparent fee headers, and guardrail alerts.",
+      deps: "axum, tokio, clap, turing-crypto, turing-types",
+      items: [
+        "Drop-in POST /v1/chat/completions + GET /v1/models API",
+        "Integer micro-USD billing + idempotent Stripe top-up webhook",
+        "Transparent X-Turing-Operator-Fee-* headers (0 bps L1 tax)",
+        "Native Agent Account creation & real-time block/freeze alerts",
+      ],
+      url: "https://github.com/amrsekilly/turing-chain/tree/main/crates/turing-gateway",
     },
   ];
 
@@ -1002,7 +1014,77 @@
   }
 
   // ------------------------------------------------------------------
-  // 12. Copy-to-Clipboard Quickstart Buttons
+  // 12. Turing Cloud 5-Line SDK Switcher & Copy Button
+  // ------------------------------------------------------------------
+  const sdkSnippets = {
+    ts: {
+      raw: `import { TuringAgentClient } from "@turingchain/agent-sdk";
+
+const turing = new TuringAgentClient({ baseUrl: "http://127.0.0.1:8787", apiKey: "tg_dev_demo_key" });
+const agent = await turing.createAgent({ maxPerTxTrng: 5, maxPerWindowTrng: 10 });
+const reply = await turing.chatCompletion({ model: "qwen-2.5-32b-q4", prompt: "Summarize this contract", agentAddress: agent.agent_address });
+console.log(reply.choices[0].message.content, reply.turing_verification.logit_merkle_root);`,
+      html: `<span class="kw">import</span> { <span class="eff">TuringAgentClient</span> } <span class="kw">from</span> <span class="str">"@turingchain/agent-sdk"</span>;
+
+<span class="kw">const</span> turing = <span class="kw">new</span> <span class="eff">TuringAgentClient</span>({ baseUrl: <span class="str">"http://127.0.0.1:8787"</span>, apiKey: <span class="str">"tg_dev_demo_key"</span> });
+<span class="kw">const</span> agent = <span class="kw">await</span> turing.<span class="fn">createAgent</span>({ maxPerTxTrng: 5, maxPerWindowTrng: 10 });
+<span class="kw">const</span> reply = <span class="kw">await</span> turing.<span class="fn">chatCompletion</span>({ model: <span class="str">"qwen-2.5-32b-q4"</span>, prompt: <span class="str">"Summarize this contract"</span>, agentAddress: agent.agent_address });
+console.<span class="fn">log</span>(reply.choices[0].message.content, reply.turing_verification.logit_merkle_root);`,
+    },
+    py: {
+      raw: `from turing_agent import TuringAgentClient
+
+turing = TuringAgentClient(base_url="http://127.0.0.1:8787", api_key="tg_dev_demo_key")
+agent = turing.create_agent(max_per_tx_trng=5.0, max_per_window_trng=10.0)
+reply = turing.chat_completion(model="qwen-2.5-32b-q4", prompt="Summarize this contract", agent_address=agent["agent_address"])
+print(reply["choices"][0]["message"]["content"], reply["turing_verification"]["logit_merkle_root"])`,
+      html: `<span class="kw">from</span> turing_agent <span class="kw">import</span> <span class="eff">TuringAgentClient</span>
+
+turing = <span class="eff">TuringAgentClient</span>(base_url=<span class="str">"http://127.0.0.1:8787"</span>, api_key=<span class="str">"tg_dev_demo_key"</span>)
+agent = turing.<span class="fn">create_agent</span>(max_per_tx_trng=5.0, max_per_window_trng=10.0)
+reply = turing.<span class="fn">chat_completion</span>(model=<span class="str">"qwen-2.5-32b-q4"</span>, prompt=<span class="str">"Summarize this contract"</span>, agent_address=agent[<span class="str">"agent_address"</span>])
+<span class="fn">print</span>(reply[<span class="str">"choices"</span>][0][<span class="str">"message"</span>][<span class="str">"content"</span>], reply[<span class="str">"turing_verification"</span>][<span class="str">"logit_merkle_root"</span>])`,
+    },
+    curl: {
+      raw: `curl -sS http://127.0.0.1:8787/v1/chat/completions \\
+  -H "Authorization: Bearer tg_dev_demo_key" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"qwen-2.5-32b-q4","messages":[{"role":"user","content":"Verify me"}]}'`,
+      html: `<span class="fn">curl</span> -sS http://127.0.0.1:8787/v1/chat/completions \\
+  -H <span class="str">"Authorization: Bearer tg_dev_demo_key"</span> \\
+  -H <span class="str">"Content-Type: application/json"</span> \\
+  -d <span class="str">'{"model":"qwen-2.5-32b-q4","messages":[{"role":"user","content":"Verify me"}]}'</span>`,
+    },
+  };
+
+  const sdkCode = document.getElementById("sdk-code");
+  const sdkTabs = document.querySelectorAll("#sdk-tabs .code-tab");
+  const sdkCopyBtn = document.getElementById("sdk-copy-btn");
+  let activeSdkKey = "ts";
+  if (sdkCode) {
+    sdkCode.innerHTML = sdkSnippets.ts.html;
+    sdkTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        activeSdkKey = tab.dataset.sdk;
+        sdkTabs.forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        sdkCode.innerHTML = sdkSnippets[activeSdkKey].html;
+      });
+    });
+    sdkCopyBtn?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(sdkSnippets[activeSdkKey].raw);
+        const orig = sdkCopyBtn.textContent;
+        sdkCopyBtn.textContent = "Copied!";
+        setTimeout(() => { sdkCopyBtn.textContent = orig; }, 1400);
+      } catch {
+        sdkCopyBtn.textContent = "Copy manually";
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // 13. Copy-to-Clipboard Quickstart Buttons
   // ------------------------------------------------------------------
   document.querySelectorAll(".copy-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {

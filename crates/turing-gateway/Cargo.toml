@@ -1,0 +1,21 @@
+[package]
+name = "turing-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "OpenAI-compatible verifiable AI gateway & transparent opt-in billing layer for Turing Chain (TRNG)"
+
+[[bin]]
+name = "turing-gateway"
+path = "src/main.rs"
+
+[dependencies]
+turing-crypto.workspace = true
+axum.workspace = true
+tokio.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+blake3.workspace = true
+thiserror.workspace = true

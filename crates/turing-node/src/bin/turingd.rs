@@ -1,4 +1,4 @@
-//! `turingd` — Turing Chain (`TRNG`) v0.3 durable, multi-node TCP P2P reference node
+//! `turingd` — Turing Chain (`TRNG`) v0.4 durable, multi-node TCP P2P reference node
 //! with embedded Live Web Block Explorer & On-Chain Native Agent Wallet API.
 
 use axum::body::Body;
@@ -41,7 +41,7 @@ enum NodeRole {
 #[derive(Parser, Debug)]
 #[command(
     name = "turingd",
-    about = "Turing Chain (TRNG) v0.3 durable multi-node P2P validator, RPC & Explorer node"
+    about = "Turing Chain (TRNG) v0.4 durable multi-node P2P validator, RPC & Explorer node"
 )]
 struct Args {
     /// Listen address for the HTTP JSON-RPC / REST API & embedded Explorer UI.
@@ -341,7 +341,7 @@ async fn main() {
     let addr: SocketAddr = args.listen.parse().expect("valid listen address");
     let loaded = p2p.status_snapshot().await;
     println!(
-        "turingd v0.3.0 ({:?}) | explorer=http://{addr}/ | p2p={} | height={} | db={}",
+        "turingd v0.4.0 ({:?}) | explorer=http://{addr}/ | p2p={} | height={} | db={}",
         args.role,
         p2p.local_addr(),
         loaded.head_height,
@@ -360,7 +360,7 @@ async fn explorer_ui() -> Html<&'static str> {
 async fn health() -> Json<Value> {
     Json(json!({
         "ok": true,
-        "version": "0.3.0",
+        "version": "0.4.0",
         "network": "turingchain.org",
         "ticker": "TRNG"
     }))
@@ -370,7 +370,7 @@ async fn status(State(app): State<AppState>) -> Json<StatusResponse> {
     let snap = app.p2p.status_snapshot().await;
     let head = snap.state;
     Json(StatusResponse {
-        version: "0.3.0",
+        version: "0.4.0",
         chain_id: head.chain_id.clone(),
         domain: "turingchain.org",
         role: format!("{:?}", app.role).to_lowercase(),

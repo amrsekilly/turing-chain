@@ -47,6 +47,7 @@
         <a href="#architecture">Architecture</a>
         <a href="#agent-guard">Agent Guard</a>
         <a href="#economics">Economics</a>
+        <a href="#cloud-sdk">Cloud &amp; SDK</a>
         <a href="explorer.html">Live Explorer</a>
         <a href="#genesis">Genesis</a>
         <a class="nav-gh" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">GitHub ↗</a>
@@ -67,7 +68,7 @@
       <div class="hero-copy reveal">
         <div class="pill-badge">
           <span class="pulse-dot"></span>
-          <span>v0.3.0 LIVE EXPLORER &amp; DOCKER TESTNET &middot; 0% PRE-MINE &middot; 21M HARD CAP</span>
+          <span>v0.4.0 AI GATEWAY &amp; AGENT SDK &middot; 0% PRE-MINE &middot; 21M HARD CAP</span>
         </div>
 
         <h1>
@@ -536,7 +537,7 @@
     <section id="crates" class="section container">
       <div class="section-head reveal">
         <p class="eyebrow">MODULAR RUST ARCHITECTURE</p>
-        <h2>Ten audited-dependency crates. Zero stubs.</h2>
+        <h2>Eleven audited-dependency crates. Zero stubs.</h2>
         <p class="section-sub">Click any crate to inspect its exact role, cryptographic stack, and source link.</p>
       </div>
 
@@ -612,6 +613,80 @@
           <strong>Honest status:</strong> Blood is currently pre-alpha upstream without a 1.0 audit.
           All consensus, cryptography, balances, and Native Agent Account enforcement run strictly in Rust.
         </div>
+      </div>
+    </section>
+
+    <!-- Turing Cloud & 5-Line Agent Guardrails SDKs -->
+    <section id="cloud-sdk" class="section container">
+      <div class="section-head reveal">
+        <p class="eyebrow">FOR BUILDERS &amp; TEAMS &middot; 0% L1 PROTOCOL TAX</p>
+        <h2>Turing Cloud Gateway &amp; 5-Line Agent SDKs.</h2>
+        <p class="section-sub">
+          The base <code>TRNG</code> Layer-1 stays 100% pure forever (0% pre-mine, 0% hardcoded founder tax).
+          Self-host <code>turingd</code> for free, or opt into <code>turing-gateway</code> for OpenAI-compatible
+          endpoints, API keys, Stripe-ready USD billing, transparent routing margin, and guardrail alerts.
+        </p>
+      </div>
+
+      <div class="code-shell spotlight-card reveal">
+        <div class="code-toolbar">
+          <div class="code-tabs" id="sdk-tabs">
+            <button class="code-tab active" data-sdk="ts" type="button">TypeScript</button>
+            <button class="code-tab" data-sdk="py" type="button">Python</button>
+            <button class="code-tab" data-sdk="curl" type="button">cURL (OpenAI-Compatible)</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="code-pill">zero dependencies &middot; v0.4.0</span>
+            <button class="copy-btn" id="sdk-copy-btn" type="button">Copy</button>
+          </div>
+        </div>
+        <pre class="code-pre"><code id="sdk-code"></code></pre>
+        <div class="code-note">
+          <strong>Transparent billing headers:</strong> Every response discloses
+          <code>X-Turing-Operator-Fee-Bps</code>, <code>X-Turing-Operator-Fee-Usd</code>, and
+          <code>X-Turing-L1-Protocol-Tax-Bps: 0</code> alongside the verifiable <code>logit_merkle_root</code>.
+        </div>
+      </div>
+
+      <div class="pricing-grid reveal">
+        <article class="pricing-card spotlight-card">
+          <span class="pricing-tag">OPEN SOURCE</span>
+          <h3>Self-Hosted Node</h3>
+          <div class="pricing-price">$0 <span>/ 0% fee</span></div>
+          <p class="muted">Run your own <code>turingd</code> + <code>turing-gateway</code> with zero fees and full sovereignty.</p>
+          <ul class="pricing-list">
+            <li>0% L1 protocol tax forever</li>
+            <li>MIT / Apache-2.0 source code</li>
+            <li>Built-in Explorer &amp; Docker testnet</li>
+          </ul>
+          <a class="btn secondary" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">Self-Host Free</a>
+        </article>
+
+        <article class="pricing-card featured spotlight-card">
+          <span class="pricing-tag emerald">TURING CLOUD</span>
+          <h3>Managed AI Gateway</h3>
+          <div class="pricing-price">5% <span>routing margin</span></div>
+          <p class="muted">Opt-in hosted OpenAI-compatible API with API keys, USD/Stripe credits, and guardrail alerts.</p>
+          <ul class="pricing-list">
+            <li>Drop-in <code>/v1/chat/completions</code></li>
+            <li>Disclosed per-request fee headers</li>
+            <li>Real-time prompt-injection webhooks</li>
+          </ul>
+          <a class="btn primary" href="https://github.com/amrsekilly/turing-chain/releases" target="_blank" rel="noopener">Run Gateway v0.4</a>
+        </article>
+
+        <article class="pricing-card spotlight-card">
+          <span class="pricing-tag cyan">ENTERPRISE</span>
+          <h3>Dedicated Guardrails</h3>
+          <div class="pricing-price">Custom <span>SLA</span></div>
+          <p class="muted">Private GPU pools, custom spending policies, audit logs, and compliance integrations.</p>
+          <ul class="pricing-list">
+            <li>Isolated confidential TEE pools</li>
+            <li>Multi-team budgets &amp; RBAC keys</li>
+            <li>Dedicated support &amp; uptime SLA</li>
+          </ul>
+          <a class="btn secondary" href="https://github.com/amrsekilly/turing-chain/blob/main/WHITEPAPER.md" target="_blank" rel="noopener">Read Spec</a>
+        </article>
       </div>
     </section>
 
@@ -714,9 +789,9 @@
           <p>Durable <code>redb</code> storage, Ed25519-authenticated TCP P2P gossip &amp; catch-up sync, multi-process <code>turingd</code>, and cubic scarcity float curve.</p>
         </article>
         <article class="road-card active spotlight-card reveal" data-delay="140">
-          <span class="road-phase">PHASE 2 &middot; LIVE IN v0.3</span>
-          <h3>Explorer, Wallet &amp; Docker Testnet</h3>
-          <p>Built-in web block explorer, real on-chain Native Agent Account wallet, 1-command 3-node Docker Compose testnet, and automated binary releases.</p>
+          <span class="road-phase">PHASE 2 &middot; LIVE IN v0.3 &ndash; v0.4</span>
+          <h3>Explorer, AI Gateway &amp; Agent SDKs</h3>
+          <p>Built-in web block explorer, 3-node Docker testnet, OpenAI-compatible <code>turing-gateway</code> with transparent opt-in billing, and 5-line TS/Python SDKs.</p>
         </article>
         <article class="road-card spotlight-card reveal" data-delay="200">
           <span class="road-phase">PHASE 3 &middot; LAUNCH</span>
@@ -742,7 +817,7 @@
       </div>
     </div>
     <div class="container footer-disclaimer">
-      v0.1.0 is an experimental, open-source reference implementation for peer review and testnet evolution. It has not undergone third-party mainnet security audits yet.
+      v0.4.0 is an experimental, open-source reference implementation for peer review and testnet evolution. It has not undergone third-party mainnet security audits yet.
     </div>
   </footer>
 
