@@ -1,0 +1,18 @@
+[package]
+name = "turing-state"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministic state transition engine enforcing Native Agent Accounts, verifiable compute lifecycle, bicameral governance, and WASM execution"
+
+[dependencies]
+turing-crypto.workspace = true
+turing-types.workspace = true
+turing-economics.workspace = true
+turing-vm.workspace = true
+serde.workspace = true
+bincode.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+wat.workspace = true

@@ -1,0 +1,30 @@
+[package]
+name = "turing-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Turing Chain reference validator/RPC node (turingd) and developer CLI (turing-cli)"
+
+[[bin]]
+name = "turingd"
+path = "src/bin/turingd.rs"
+
+[[bin]]
+name = "turing-cli"
+path = "src/bin/turing-cli.rs"
+
+[dependencies]
+turing-crypto.workspace = true
+turing-types.workspace = true
+turing-economics.workspace = true
+turing-vm.workspace = true
+turing-state.workspace = true
+turing-consensus.workspace = true
+turing-worker.workspace = true
+clap.workspace = true
+tokio.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+wat.workspace = true

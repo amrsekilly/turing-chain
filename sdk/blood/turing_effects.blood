@@ -1,0 +1,17 @@
+// Turing Chain (`turingchain.org`) — Blood Effect Interface
+// Maps 1:1 to `turing-vm`'s deterministic WASM host imports under module `"turing_effects"`.
+
+effect Ledger {
+    fn block_height() -> u64;
+    fn storage_write(key: Bytes, value: Bytes) -> i32;
+    fn storage_read(key: Bytes, out_max: u32) -> Bytes;
+    fn emit_event(topic: String) -> i32;
+}
+
+effect AgentGuard {
+    fn agent_remaining_budget() -> u64;
+}
+
+effect ComputeOracle {
+    fn verify_logit_root(job_id: Bytes32, expected_root: Bytes32) -> bool;
+}

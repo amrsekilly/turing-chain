@@ -1,0 +1,14 @@
+[package]
+name = "turing-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Core protocol types, Native Agent Accounts, compute jobs, governance, blocks, and canonical zero-premine genesis for Turing Chain"
+
+[dependencies]
+turing-crypto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+bincode.workspace = true
+hex.workspace = true
+thiserror.workspace = true

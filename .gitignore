@@ -1,0 +1,21 @@
+# Rust build artifacts
+/target
+Cargo.lock
+
+# Secrets and local keys — NEVER commit
+*.key
+*.pem
+*.seed
+.env
+.env.*
+.dev.vars*
+
+# Python
+sim/__pycache__/
+*.pyc
+
+# macOS / editor noise
+.DS_Store
+.idea/
+.vscode/
+*.swp

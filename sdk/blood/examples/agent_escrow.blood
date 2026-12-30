@@ -1,0 +1,34 @@
+// Example Blood WASM Contract for Turing Chain: Autonomous Agent Escrow
+// Demonstrates compile-time explicit effect tracking (`needs` / `fails`) so
+// auditors can prove a contract never reads wall-clock time, OS entropy, or I/O.
+
+import turing_effects::{Ledger, AgentGuard};
+
+error EscrowError {
+    BudgetExceeded,
+    Expired,
+    StorageFailed,
+}
+
+pub fn create_bounded_escrow(max_ops: u64, expiry_height: u64) -> i32
+    needs { Ledger, AgentGuard }
+    fails { EscrowError }
+{
+    let now = Ledger::block_height();
+    if now > expiry_height {
+        fail EscrowError::Expired;
+    }
+
+    let remaining = AgentGuard::agent_remaining_budget();
+    if max_ops > remaining {
+        fail EscrowError::BudgetExceeded;
+    }
+
+    let rc = Ledger::storage_write(b"escrow_state", b"locked");
+    if rc != 0 {
+        fail EscrowError::StorageFailed;
+    }
+
+    Ledger::emit_event("blood_effects:escrow_locked");
+    200
+}

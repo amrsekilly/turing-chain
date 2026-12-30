@@ -1,0 +1,28 @@
+// Example Blood WASM Contract for Turing Chain: Verifiable Compute Bounty
+// Releases a bounty strictly when a deterministic inference logit Merkle root matches.
+
+import turing_effects::{Ledger, ComputeOracle};
+
+error BountyError {
+    VerificationMismatch,
+    AlreadyClaimed,
+}
+
+pub fn claim_compute_bounty(job_id: Bytes32, expected_logit_root: Bytes32) -> i32
+    needs { Ledger, ComputeOracle }
+    fails { BountyError }
+{
+    let status = Ledger::storage_read(b"bounty_status", 16);
+    if status == b"claimed" {
+        fail BountyError::AlreadyClaimed;
+    }
+
+    let ok = ComputeOracle::verify_logit_root(job_id, expected_logit_root);
+    if !ok {
+        fail BountyError::VerificationMismatch;
+    }
+
+    Ledger::storage_write(b"bounty_status", b"claimed");
+    Ledger::emit_event("blood_effects:compute_bounty_paid");
+    200
+}

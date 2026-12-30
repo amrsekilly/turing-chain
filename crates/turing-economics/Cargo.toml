@@ -1,0 +1,12 @@
+[package]
+name = "turing-economics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Immutable 21M hard cap, Burn-and-Mint Equilibrium (BME), Blind VRF routing, fee-burn floor, and slashing math for Turing Chain"
+
+[dependencies]
+turing-crypto.workspace = true
+turing-types.workspace = true
+serde.workspace = true
+thiserror.workspace = true
