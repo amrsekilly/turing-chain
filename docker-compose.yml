@@ -1,0 +1,78 @@
+# One-command 3-node persistent P2P Turing Chain (TRNG) testnet
+# Usage: docker compose up --build
+# Live Explorer UI: http://127.0.0.1:8545/
+
+services:
+  node1:
+    build: .
+    container_name: turing-node1
+    command:
+      - "--role"
+      - "leader"
+      - "--data-dir"
+      - "/data"
+      - "--listen"
+      - "0.0.0.0:8545"
+      - "--p2p-listen"
+      - "0.0.0.0:9001"
+    ports:
+      - "8545:8545"
+      - "9001:9001"
+    volumes:
+      - node1_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8545/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  node2:
+    build: .
+    container_name: turing-node2
+    depends_on:
+      node1:
+        condition: service_healthy
+    command:
+      - "--role"
+      - "replica"
+      - "--data-dir"
+      - "/data"
+      - "--listen"
+      - "0.0.0.0:8545"
+      - "--p2p-listen"
+      - "0.0.0.0:9001"
+      - "--peers"
+      - "node1:9001"
+    ports:
+      - "8546:8545"
+      - "9002:9001"
+    volumes:
+      - node2_data:/data
+
+  node3:
+    build: .
+    container_name: turing-node3
+    depends_on:
+      node2:
+        condition: service_started
+    command:
+      - "--role"
+      - "replica"
+      - "--data-dir"
+      - "/data"
+      - "--listen"
+      - "0.0.0.0:8545"
+      - "--p2p-listen"
+      - "0.0.0.0:9001"
+      - "--peers"
+      - "node2:9001"
+    ports:
+      - "8547:8545"
+      - "9003:9001"
+    volumes:
+      - node3_data:/data
+
+volumes:
+  node1_data:
+  node2_data:
+  node3_data:

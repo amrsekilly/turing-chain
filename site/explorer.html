@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Turing Chain (TRNG) — Live Block Explorer &amp; Agent Wallet</title>
+  <meta name="description" content="Real-time block explorer, P2P peer monitor, Native Agent Account wallet, and verifiable private AI compute runner for Turing Chain (TRNG)." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2307090d'/%3E%3Cpath d='M16 20h32v8H36v20h-8V28H16z' fill='%233ef2b2'/%3E%3Ccircle cx='48' cy='44' r='5' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #05070b;
+      --surface: rgba(14, 19, 29, 0.88);
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #eef3fa;
+      --muted: #93a2b8;
+      --dim: #64748b;
+      --emerald: #3ef2b2;
+      --cyan: #38bdf8;
+      --amber: #fbbf24;
+      --danger: #fb7185;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+      --display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background:
+        radial-gradient(ellipse 75% 45% at 50% -10%, rgba(62,242,178,0.1), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    code, .mono { font-family: var(--mono); }
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 20px 64px; }
+
+    /* Header */
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: rgba(5,7,11,0.86);
+      backdrop-filter: blur(12px);
+      position: sticky; top: 0; z-index: 40;
+    }
+    .topbar-inner {
+      max-width: 1200px; margin: 0 auto; padding: 14px 20px;
+      display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-family: var(--display); font-weight: 700; letter-spacing: 0.06em; }
+    .ticker { font-family: var(--mono); font-size: 0.7rem; color: var(--emerald); background: rgba(62,242,178,0.12); border: 1px solid rgba(62,242,178,0.3); padding: 2px 7px; border-radius: 999px; }
+    .conn-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .status-pill { display: inline-flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 0.72rem; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border); background: rgba(255,255,255,0.03); }
+    .status-pill.live { color: var(--emerald); border-color: rgba(62,242,178,0.38); background: rgba(62,242,178,0.1); }
+    .status-pill.off { color: var(--amber); border-color: rgba(251,191,36,0.38); background: rgba(251,191,36,0.1); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .rpc-input {
+      background: #070b12; border: 1px solid var(--border); color: var(--text);
+      font-family: var(--mono); font-size: 0.76rem; padding: 6px 10px; border-radius: 8px; width: 225px;
+    }
+    .btn {
+      background: rgba(62,242,178,0.14); border: 1px solid rgba(62,242,178,0.38); color: #d1fae5;
+      border-radius: 8px; padding: 7px 13px; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+      transition: transform 0.14s ease, background 0.18s ease;
+    }
+    .btn:hover { background: rgba(62,242,178,0.24); transform: translateY(-1px); }
+    .btn.primary { background: linear-gradient(135deg, #3ef2b2, #2dd4bf); color: #04150f; border: none; }
+    .btn.danger { background: rgba(251,113,133,0.12); border-color: rgba(251,113,133,0.4); color: #fecdd3; }
+    .btn.subtle { background: rgba(255,255,255,0.04); border-color: var(--border); color: var(--muted); }
+    .btn.sm { padding: 5px 10px; font-size: 0.74rem; }
+
+    /* Offline Banner */
+    .offline-box {
+      display: none; margin-top: 20px; padding: 18px 20px; border-radius: 14px;
+      background: rgba(251,191,36,0.07); border: 1px solid rgba(251,191,36,0.32);
+      font-size: 0.88rem; color: #fde68a;
+    }
+    .offline-box.show { display: block; }
+    .offline-box pre { background: #06090f; padding: 10px 14px; border-radius: 8px; margin-top: 10px; color: var(--emerald); font-size: 0.8rem; overflow-x: auto; }
+
+    /* Metric Cards */
+    .metrics {
+      display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin: 22px 0;
+    }
+    .m-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px;
+    }
+    .m-lbl { font-size: 0.74rem; color: var(--muted); }
+    .m-val { font-family: var(--display); font-size: 1.55rem; font-weight: 700; margin-top: 2px; }
+    .m-sub { font-family: var(--mono); font-size: 0.7rem; color: var(--dim); margin-top: 2px; }
+
+    /* Grid panels */
+    .two-col { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; margin-bottom: 18px; }
+    .panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px;
+    }
+    .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+    .eyebrow { font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.12em; color: var(--emerald); margin-bottom: 3px; }
+    h2 { font-family: var(--display); font-size: 1.24rem; }
+
+    .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; margin-bottom: 12px; }
+    .field label { display: block; font-size: 0.74rem; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select, .field textarea {
+      width: 100%; background: #070b12; border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 0.8rem;
+    }
+    .field textarea { min-height: 70px; resize: vertical; font-family: inherit; }
+
+    .agent-card {
+      background: #06090f; border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-top: 12px;
+    }
+    .agent-card.frozen { border-color: rgba(251,113,133,0.45); }
+    .agent-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .badge { font-family: var(--mono); font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+    .badge.active { background: rgba(62,242,178,0.14); color: var(--emerald); }
+    .badge.frozen { background: rgba(251,113,133,0.16); color: var(--danger); }
+    .bar { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.14); overflow: hidden; margin: 8px 0; }
+    .bar > div { height: 100%; background: linear-gradient(90deg, var(--emerald), var(--cyan)); border-radius: 999px; transition: width 0.3s ease; }
+    .agent-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+    .feed { display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto; margin-top: 12px; }
+    .feed-item {
+      background: #06090f; border: 1px solid var(--border); border-left: 3px solid var(--emerald);
+      border-radius: 8px; padding: 9px 12px; font-family: var(--mono); font-size: 0.74rem; color: #cbd5e1;
+    }
+    .feed-item.err { border-left-color: var(--danger); color: #fecdd3; }
+
+    .compute-out {
+      margin-top: 12px; background: #06090f; border: 1px solid rgba(62,242,178,0.28);
+      border-radius: 12px; padding: 14px; font-size: 0.82rem; display: none;
+    }
+    .compute-out.show { display: block; }
+    .kv { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px solid rgba(148,163,184,0.08); font-family: var(--mono); font-size: 0.74rem; }
+    .kv:last-child { border-bottom: none; }
+
+    /* Tabs & Tables */
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .tab {
+      background: rgba(255,255,255,0.03); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 8px; padding: 7px 13px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    .tab.active { background: rgba(62,242,178,0.12); border-color: var(--emerald); color: var(--emerald); }
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid rgba(148,163,184,0.1); }
+    th { font-family: var(--mono); font-size: 0.72rem; color: var(--dim); font-weight: 600; }
+    td { font-family: var(--mono); font-size: 0.76rem; color: #cbd5e1; white-space: nowrap; }
+
+    .faucet-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .faucet-row input { flex: 1; min-width: 220px; background: #070b12; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 8px 11px; font-family: var(--mono); font-size: 0.78rem; }
+
+    @media (max-width: 920px) {
+      .metrics { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .two-col, .form-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="https://turingchain.org">
+        <span>TURING CHAIN</span>
+        <span class="ticker">EXPLORER v0.3</span>
+      </a>
+      <div class="conn-bar">
+        <span class="status-pill off" id="conn-pill"><span class="dot"></span><span id="conn-text">CONNECTING</span></span>
+        <input class="rpc-input" id="rpc-url" aria-label="Node RPC URL" />
+        <button class="btn sm" id="btn-connect" type="button">Refresh</button>
+        <a class="btn sm subtle" href="https://turingchain.org" style="text-decoration:none">&larr; Home</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="offline-box" id="offline-box">
+      <strong>No local <code>turingd</code> node reachable at <span id="offline-url"></span>.</strong>
+      Start a real persistent 3-node testnet (with this live Explorer built in at <code>http://127.0.0.1:8545/</code>):
+      <pre>docker compose up --build
+# or with Cargo:
+cargo run --bin turingd -- --role leader --data-dir .turing-n1 --listen 127.0.0.1:8545</pre>
+    </div>
+
+    <section class="metrics">
+      <div class="m-card"><div class="m-lbl">Block Height</div><div class="m-val" id="m-height">—</div><div class="m-sub" id="m-phase">phase: —</div></div>
+      <div class="m-card"><div class="m-lbl">Validators / GPU Workers</div><div class="m-val" id="m-nodes">—</div><div class="m-sub" id="m-peers">peers: —</div></div>
+      <div class="m-card"><div class="m-lbl">Circulating TRNG</div><div class="m-val" id="m-circ">—</div><div class="m-sub" id="m-burn">burned: —</div></div>
+      <div class="m-card"><div class="m-lbl">Active Agents / AI Jobs</div><div class="m-val" id="m-agents">—</div><div class="m-sub">hard cap: 21,000,000 TRNG</div></div>
+    </section>
+
+    <div class="two-col">
+      <!-- On-Chain Native Agent Wallet -->
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">REAL ON-CHAIN TRANSACTIONS</div>
+            <h2>Native Agent Account Wallet</h2>
+          </div>
+          <span class="badge active" id="devnet-badge">DEVNET READY</span>
+        </div>
+        <div class="form-grid">
+          <div class="field"><label for="in-tx-cap">Max / Tx (TRNG)</label><input id="in-tx-cap" type="number" step="0.5" min="0.5" max="25" value="5" /></div>
+          <div class="field"><label for="in-win-cap">Max / Window (TRNG)</label><input id="in-win-cap" type="number" step="1" min="1" max="50" value="10" /></div>
+          <div class="field"><label for="in-fund">Initial Funding (TRNG)</label><input id="in-fund" type="number" step="1" min="1" max="40" value="25" /></div>
+        </div>
+        <button class="btn primary" id="btn-create-agent" type="button" style="width:100%">+ Create Real Agent Account On-Chain</button>
+        <div id="agents-list"></div>
+        <div class="feed" id="tx-feed"></div>
+      </section>
+
+      <!-- Live Verifiable AI Compute Runner + Faucet -->
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="eyebrow">HYBRID PRIVACY + BLIND VRF</div>
+            <h2>Run Verifiable AI Inference</h2>
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:10px">
+          <label for="in-model">Pinned Open-Weight Model</label>
+          <select id="in-model">
+            <option value="qwen-2.5-32b-q4">qwen-2.5-32b-q4 (20 units)</option>
+            <option value="llama-3.3-70b-q4">llama-3.3-70b-q4 (40 units)</option>
+            <option value="deepseek-r1-32b-q4">deepseek-r1-32b-q4 (25 units)</option>
+            <option value="bge-large-en-v1.5">bge-large-en-v1.5 (5 units)</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:12px">
+          <label for="in-prompt">Private Prompt (encrypted off-chain via X25519 + ChaCha20-Poly1305)</label>
+          <textarea id="in-prompt">Summarize agent treasury risk limits for Q1 operations.</textarea>
+        </div>
+        <button class="btn primary" id="btn-run-compute" type="button" style="width:100%">&#x1F512; Encrypt, Route &amp; Verify On-Chain</button>
+        <div class="compute-out" id="compute-out"></div>
+
+        <hr style="border:none;border-top:1px solid var(--border);margin:20px 0" />
+        <div class="eyebrow">DEVNET FAUCET</div>
+        <h2 style="font-size:1.05rem">Send 50 Testnet TRNG</h2>
+        <div class="faucet-row">
+          <input id="in-faucet" placeholder="trng1..." />
+          <button class="btn" id="btn-faucet" type="button">Send 50 TRNG</button>
+        </div>
+        <div id="faucet-msg" class="mono" style="font-size:0.74rem;color:var(--muted);margin-top:8px"></div>
+      </section>
+    </div>
+
+    <!-- Explorer Tabs -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">LIVE LEDGER &amp; P2P NETWORK</div>
+          <h2>Chain Explorer</h2>
+        </div>
+        <div class="tabs" id="exp-tabs" style="margin-bottom:0">
+          <button class="tab active" data-tab="blocks" type="button">Blocks</button>
+          <button class="tab" data-tab="peers" type="button">P2P Peers</button>
+          <button class="tab" data-tab="accounts" type="button">Accounts</button>
+          <button class="tab" data-tab="jobs" type="button">Compute Jobs</button>
+        </div>
+      </div>
+      <div class="tbl-wrap" id="exp-table"></div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const rpcInput = document.getElementById("rpc-url");
+      const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+      rpcInput.value = isLocal ? window.location.origin : "http://127.0.0.1:8545";
+
+      let activeTab = "blocks";
+      let cache = { blocks: [], peers: [], accounts: [], jobs: [], agents: [] };
+
+      const short = (s, n = 10) => (s && s.length > n * 2 ? `${s.slice(0, n)}…${s.slice(-6)}` : s || "—");
+      const fmt = (v) => (typeof v === "number" ? v.toLocaleString(undefined, { maximumFractionDigits: 4 }) : "—");
+      const rpc = () => rpcInput.value.trim().replace(/\/+$/, "");
+
+      function logTx(text, isErr = false) {
+        const feed = document.getElementById("tx-feed");
+        const el = document.createElement("div");
+        el.className = `feed-item ${isErr ? "err" : ""}`;
+        el.textContent = text;
+        feed.prepend(el);
+        while (feed.children.length > 8) feed.lastChild.remove();
+      }
+
+      function renderAgents() {
+        const box = document.getElementById("agents-list");
+        if (!cache.agents.length) {
+          box.innerHTML = `<div style="font-size:0.8rem;color:var(--dim);margin-top:12px">No Native Agent Accounts created yet — click above to deploy one in a real BFT block.</div>`;
+          return;
+        }
+        box.innerHTML = cache.agents.map((a) => {
+          const pct = Math.min(100, (a.spent_in_window_trng / Math.max(0.01, a.max_per_window_trng)) * 100);
+          const frozen = a.frozen;
+          return `
+            <div class="agent-card ${frozen ? "frozen" : ""}">
+              <div class="agent-top">
+                <code style="color:var(--cyan);font-size:0.75rem">${short(a.agent_address, 11)}</code>
+                <span class="badge ${frozen ? "frozen" : "active"}">${frozen ? "FROZEN" : "ACTIVE"}</span>
+              </div>
+              <div class="kv"><span>Escrow</span><strong>${fmt(a.escrow_balance_trng)} TRNG</strong></div>
+              <div class="kv"><span>Per-Tx Cap</span><strong>${fmt(a.max_per_tx_trng)} TRNG</strong></div>
+              <div class="kv"><span>Window Spend</span><strong>${fmt(a.spent_in_window_trng)} / ${fmt(a.max_per_window_trng)} TRNG</strong></div>
+              <div class="bar"><div style="width:${pct}%"></div></div>
+              ${a.interactive ? `
+              <div class="agent-btns">
+                <button class="btn sm" data-act="honest_spend" data-addr="${a.agent_address}" type="button">Spend 2.5</button>
+                <button class="btn sm danger" data-act="prompt_injection_amount" data-addr="${a.agent_address}" type="button">Attack: Drain 20</button>
+                <button class="btn sm danger" data-act="prompt_injection_recipient" data-addr="${a.agent_address}" type="button">Attack: Scammer</button>
+                <button class="btn sm subtle" data-act="${frozen ? "unfreeze" : "freeze"}" data-addr="${a.agent_address}" type="button">${frozen ? "Unfreeze" : "Freeze"}</button>
+              </div>` : `<div style="font-size:0.72rem;color:var(--dim);margin-top:6px">Read-only (created outside this node session)</div>`}
+            </div>`;
+        }).join("");
+
+        box.querySelectorAll("[data-act]").forEach((b) => {
+          b.addEventListener("click", () => runAgentAction(b.dataset.addr, b.dataset.act));
+        });
+      }
+
+      function renderTable() {
+        const el = document.getElementById("exp-table");
+        if (activeTab === "blocks") {
+          el.innerHTML = `<table><thead><tr><th>Height</th><th>Block Hash</th><th>State Root</th><th>Txs</th><th>Quorum</th><th>Phase</th></tr></thead><tbody>` +
+            (cache.blocks.map((b) => `<tr><td>#${b.height}</td><td>${short(b.block_hash)}</td><td>${short(b.state_root)}</td><td>${b.tx_count}</td><td>${b.precommit_count}/4</td><td>${b.phase}</td></tr>`).join("") || `<tr><td colspan="6">No blocks yet</td></tr>`) +
+            `</tbody></table>`;
+        } else if (activeTab === "peers") {
+          el.innerHTML = `<table><thead><tr><th>Peer Address</th><th>Listen Addr</th><th>Head Height</th><th>Head Hash</th></tr></thead><tbody>` +
+            (cache.peers.map((p) => `<tr><td>${short(p.peer_address)}</td><td>${p.listen_addr}</td><td>#${p.head_height}</td><td>${short(p.head_hash)}</td></tr>`).join("") || `<tr><td colspan="4">No remote P2P peers connected (start node2 with --peers)</td></tr>`) +
+            `</tbody></table>`;
+        } else if (activeTab === "accounts") {
+          el.innerHTML = `<table><thead><tr><th>Address</th><th>Liquid TRNG</th><th>Validator Stake</th><th>Worker Stake</th><th>Nonce</th></tr></thead><tbody>` +
+            (cache.accounts.map((a) => `<tr><td>${short(a.address, 12)}</td><td>${fmt(a.balance_trng)}</td><td>${fmt(a.staked_validator_trng)}</td><td>${fmt(a.staked_worker_trng)}</td><td>${a.nonce}</td></tr>`).join("") || `<tr><td colspan="5">No accounts</td></tr>`) +
+            `</tbody></table>`;
+        } else {
+          el.innerHTML = `<table><thead><tr><th>Job ID</th><th>Model</th><th>Status</th><th>Worker</th><th>Burned TRNG</th><th>Logit Root</th></tr></thead><tbody>` +
+            (cache.jobs.map((j) => `<tr><td>${short(j.job_id, 8)}</td><td>${j.model_id}</td><td>${j.status}</td><td>${short(j.assigned_worker, 8)}</td><td>${fmt(j.burned_fee_trng)}</td><td>${short(j.logit_merkle_root, 8)}</td></tr>`).join("") || `<tr><td colspan="6">No compute jobs submitted yet</td></tr>`) +
+            `</tbody></table>`;
+        }
+      }
+
+      async function fetchAll() {
+        const pill = document.getElementById("conn-pill");
+        const cText = document.getElementById("conn-text");
+        const offlineBox = document.getElementById("offline-box");
+        try {
+          const stRes = await fetch(`${rpc()}/status`);
+          if (!stRes.ok) throw new Error("offline");
+          const st = await stRes.json();
+
+          pill.className = "status-pill live";
+          cText.textContent = `CONNECTED · v${st.version}`;
+          offlineBox.classList.remove("show");
+
+          document.getElementById("m-height").textContent = `#${st.height}`;
+          document.getElementById("m-phase").textContent = `phase: ${st.phase}`;
+          document.getElementById("m-nodes").textContent = `${st.validators} / ${st.compute_workers}`;
+          document.getElementById("m-peers").textContent = `p2p peers: ${st.peers_connected}`;
+          document.getElementById("m-circ").textContent = fmt(st.circulating_supply_trng);
+          document.getElementById("m-burn").textContent = `burned: ${fmt(st.total_burned_trng)} TRNG`;
+          document.getElementById("m-agents").textContent = `${st.agents} / ${st.jobs}`;
+
+          const badge = document.getElementById("devnet-badge");
+          badge.textContent = st.devnet_actions ? "DEVNET READY" : "READ-ONLY";
+          badge.className = `badge ${st.devnet_actions ? "active" : "frozen"}`;
+
+          const [blocks, peers, accounts, jobs, agents] = await Promise.all([
+            fetch(`${rpc()}/blocks`).then((r) => r.json()),
+            fetch(`${rpc()}/peers`).then((r) => r.json()),
+            fetch(`${rpc()}/accounts`).then((r) => r.json()),
+            fetch(`${rpc()}/jobs`).then((r) => r.json()),
+            fetch(`${rpc()}/agents`).then((r) => r.json()),
+          ]);
+          cache = { blocks, peers, accounts, jobs, agents };
+          renderAgents();
+          renderTable();
+        } catch {
+          pill.className = "status-pill off";
+          cText.textContent = "NODE OFFLINE";
+          document.getElementById("offline-url").textContent = rpc();
+          offlineBox.classList.add("show");
+        }
+      }
+
+      async function postJson(path, body) {
+        const res = await fetch(`${rpc()}${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        return res.json();
+      }
+
+      async function runAgentAction(agent_address, action) {
+        const out = await postJson("/devnet/agent-action", { agent_address, action });
+        if (out.accepted) {
+          logTx(`✓ Block #${out.block_height} · ${action} accepted (tx=${short(out.tx_id, 8)})`);
+        } else {
+          logTx(`✗ BLOCKED by L1 · ${out.error}`, true);
+        }
+        fetchAll();
+      }
+
+      document.getElementById("btn-connect").addEventListener("click", fetchAll);
+      document.getElementById("btn-create-agent").addEventListener("click", async () => {
+        const out = await postJson("/devnet/demo-agent", {
+          max_per_tx_trng: Number(document.getElementById("in-tx-cap").value),
+          max_per_window_trng: Number(document.getElementById("in-win-cap").value),
+          funding_trng: Number(document.getElementById("in-fund").value),
+        });
+        if (out.accepted) {
+          logTx(`✓ Block #${out.block_height} · Created agent ${short(out.agent_address, 8)}`);
+          fetchAll();
+        } else {
+          logTx(`✗ ${out.error}`, true);
+        }
+      });
+
+      document.getElementById("btn-run-compute").addEventListener("click", async () => {
+        const model_id = document.getElementById("in-model").value;
+        const prompt = document.getElementById("in-prompt").value;
+        const outBox = document.getElementById("compute-out");
+        outBox.classList.add("show");
+        outBox.innerHTML = `<span class="mono" style="color:var(--emerald)">Encrypting, routing via Blind VRF &amp; verifying on-chain…</span>`;
+        const res = await postJson("/devnet/run-compute", { model_id, prompt });
+        if (res.error) {
+          outBox.innerHTML = `<span style="color:var(--danger)">Error: ${res.error}</span>`;
+          return;
+        }
+        outBox.innerHTML = `
+          <div class="kv"><span>Status</span><strong style="color:var(--emerald)">${res.status} (${res.audit_status})</strong></div>
+          <div class="kv"><span>Block</span><strong>#${res.block_height}</strong></div>
+          <div class="kv"><span>Output</span><strong>"${res.output_text}"</strong></div>
+          <div class="kv"><span>Logit Merkle Root</span><strong>${short(res.logit_merkle_root, 10)}</strong></div>
+          <div class="kv"><span>Worker</span><strong>${short(res.assigned_worker, 9)}</strong></div>
+          <div class="kv"><span>Burned / Minted</span><strong>${fmt(res.burned_trng)} / ${fmt(res.minted_trng)} TRNG</strong></div>`;
+        logTx(`✓ Compute Job #${res.block_height} · ${res.model_id} (${res.audit_status})`);
+        fetchAll();
+      });
+
+      document.getElementById("btn-faucet").addEventListener("click", async () => {
+        const address = document.getElementById("in-faucet").value.trim();
+        const msg = document.getElementById("faucet-msg");
+        const res = await postJson("/devnet/faucet", { address });
+        if (res.accepted) {
+          msg.style.color = "var(--emerald)";
+          msg.textContent = `Sent 50 TRNG in Block #${res.block_height} (tx=${short(res.tx_id, 8)})`;
+          fetchAll();
+        } else {
+          msg.style.color = "var(--danger)";
+          msg.textContent = res.error || "Faucet failed";
+        }
+      });
+
+      document.querySelectorAll("#exp-tabs .tab").forEach((t) => {
+        t.addEventListener("click", () => {
+          document.querySelectorAll("#exp-tabs .tab").forEach((x) => x.classList.remove("active"));
+          t.classList.add("active");
+          activeTab = t.dataset.tab;
+          renderTable();
+        });
+      });
+
+      fetchAll();
+      setInterval(fetchAll, 3000);
+    })();
+  </script>
+</body>
+</html>

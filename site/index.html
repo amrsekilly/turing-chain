@@ -47,7 +47,7 @@
         <a href="#architecture">Architecture</a>
         <a href="#agent-guard">Agent Guard</a>
         <a href="#economics">Economics</a>
-        <a href="#crates">Crates</a>
+        <a href="explorer.html">Live Explorer</a>
         <a href="#genesis">Genesis</a>
         <a class="nav-gh" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">GitHub ↗</a>
       </nav>
@@ -67,7 +67,7 @@
       <div class="hero-copy reveal">
         <div class="pill-badge">
           <span class="pulse-dot"></span>
-          <span>v0.2.0 P2P &amp; ACID STORAGE LIVE &middot; 0% PRE-MINE &middot; 21M HARD CAP</span>
+          <span>v0.3.0 LIVE EXPLORER &amp; DOCKER TESTNET &middot; 0% PRE-MINE &middot; 21M HARD CAP</span>
         </div>
 
         <h1>
@@ -672,6 +672,10 @@
 
         <div class="qs-list">
           <div class="qs-row">
+            <code>docker compose up --build</code>
+            <button class="copy-btn" data-copy="docker compose up --build" type="button">Copy</button>
+          </div>
+          <div class="qs-row">
             <code>cargo test --workspace</code>
             <button class="copy-btn" data-copy="cargo test --workspace" type="button">Copy</button>
           </div>
@@ -682,10 +686,6 @@
           <div class="qs-row">
             <code>cargo run --bin turing-cli -- p2p-demo</code>
             <button class="copy-btn" data-copy="cargo run --bin turing-cli -- p2p-demo" type="button">Copy</button>
-          </div>
-          <div class="qs-row">
-            <code>cargo run --bin turingd -- --role leader --data-dir .turing-n1</code>
-            <button class="copy-btn" data-copy="cargo run --bin turingd -- --role leader --data-dir .turing-n1" type="button">Copy</button>
           </div>
           <div class="qs-row">
             <code>python3 sim/turing_econ_sim.py --verify</code>
@@ -713,10 +713,10 @@
           <h3>P2P Network &amp; ACID Storage</h3>
           <p>Durable <code>redb</code> storage, Ed25519-authenticated TCP P2P gossip &amp; catch-up sync, multi-process <code>turingd</code>, and cubic scarcity float curve.</p>
         </article>
-        <article class="road-card spotlight-card reveal" data-delay="140">
-          <span class="road-phase">PHASE 2 &middot; NEXT</span>
-          <h3>Live LLM Worker &amp; Explorer</h3>
-          <p>Standalone Ollama/llama.cpp verifiable inference daemon, interactive web block explorer &amp; agent wallet dashboard, RFC 9381 ECVRF &amp; TEE quotes.</p>
+        <article class="road-card active spotlight-card reveal" data-delay="140">
+          <span class="road-phase">PHASE 2 &middot; LIVE IN v0.3</span>
+          <h3>Explorer, Wallet &amp; Docker Testnet</h3>
+          <p>Built-in web block explorer, real on-chain Native Agent Account wallet, 1-command 3-node Docker Compose testnet, and automated binary releases.</p>
         </article>
         <article class="road-card spotlight-card reveal" data-delay="200">
           <span class="road-phase">PHASE 3 &middot; LAUNCH</span>

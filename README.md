@@ -45,6 +45,20 @@ site/                 # Interactive landing page for turingchain.org
 
 ## Quickstart
 
+### Option A: One-Command 3-Node Docker Testnet (+ Live Explorer)
+
+```bash
+docker compose up --build
+# Open the Live Block Explorer & Native Agent Wallet at:
+# http://127.0.0.1:8545/
+```
+
+### Option B: Prebuilt Release Binaries
+
+Download `turingd` + `turing-cli` archives with `SHA256SUMS.txt` from [GitHub Releases](https://github.com/amrsekilly/turing-chain/releases) (`linux-x86_64` and `macos-arm64`).
+
+### Option C: Build From Source
+
 ```bash
 # Run all unit & integration tests across all 10 Rust crates
 cargo test --workspace
@@ -55,11 +69,10 @@ cargo run --bin turing-cli -- demo-e2e
 # Run the multi-node TCP P2P gossip, ACID restart & catch-up sync demo
 cargo run --bin turing-cli -- p2p-demo
 
-# Inspect canonical zero-premine Genesis Block 0
-cargo run --bin turing-cli -- genesis
-
-# Start a durable leader node & a syncing replica node on separate processes
+# Start a durable leader node & open http://127.0.0.1:8545/ for the Live Explorer
 cargo run --bin turingd -- --role leader --data-dir .turing-n1 --listen 127.0.0.1:8545 --p2p-listen 127.0.0.1:9001
+
+# Start a syncing replica node on a second process
 cargo run --bin turingd -- --role replica --data-dir .turing-n2 --listen 127.0.0.1:8546 --p2p-listen 127.0.0.1:9002 --peers 127.0.0.1:9001
 
 # Verify cryptoeconomic invariants & 10-year supply float trajectories
@@ -68,4 +81,4 @@ python3 sim/turing_econ_sim.py --verify
 
 ## Status
 
-`v0.2.0` adds durable ACID `redb` storage, Ed25519-authenticated multi-node TCP P2P networking with automatic catch-up sync, and a scarcity-scaled fee-burn floor preserving a healthy circulating float over 10+ years. It has **not** undergone third-party mainnet security audits yet — see [SECURITY.md](./SECURITY.md) and Section 9 of [WHITEPAPER.md](./WHITEPAPER.md) before running in production.
+`v0.3.0` adds the built-in **Live Web Block Explorer & On-Chain Native Agent Wallet UI** (`http://127.0.0.1:8545/` and `https://turingchain.org/explorer.html`), a 1-command **3-node Docker Compose testnet**, and automated **GitHub Releases** for Linux & macOS — on top of durable ACID `redb` storage, Ed25519-authenticated TCP P2P networking, and the scarcity-scaled supply float curve. It has **not** undergone third-party mainnet security audits yet — see [SECURITY.md](./SECURITY.md) and Section 9 of [WHITEPAPER.md](./WHITEPAPER.md).

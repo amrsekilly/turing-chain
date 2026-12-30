@@ -1,0 +1,12 @@
+target/
+.git/
+.turing-data/
+*.redb
+sim/__pycache__/
+*.pyc
+.DS_Store
+# Exclude static landing site assets except explorer.html which turingd embeds via include_str!
+site/index.html
+site/style.css
+site/app.js
+site/CNAME
