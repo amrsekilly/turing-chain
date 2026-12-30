@@ -7,12 +7,14 @@ members = [
     "crates/turing-vm",
     "crates/turing-state",
     "crates/turing-consensus",
+    "crates/turing-storage",
+    "crates/turing-p2p",
     "crates/turing-worker",
     "crates/turing-node",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 
@@ -40,6 +42,10 @@ axum = "0.7"
 wasmtime = "27"
 wat = "1"
 
+# Durable ACID storage & tests
+redb = "2"
+tempfile = "3"
+
 # Internal crates
 turing-crypto = { path = "crates/turing-crypto" }
 turing-types = { path = "crates/turing-types" }
@@ -47,4 +53,6 @@ turing-economics = { path = "crates/turing-economics" }
 turing-vm = { path = "crates/turing-vm" }
 turing-state = { path = "crates/turing-state" }
 turing-consensus = { path = "crates/turing-consensus" }
+turing-storage = { path = "crates/turing-storage" }
+turing-p2p = { path = "crates/turing-p2p" }
 turing-worker = { path = "crates/turing-worker" }

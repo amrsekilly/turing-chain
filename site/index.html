@@ -67,7 +67,7 @@
       <div class="hero-copy reveal">
         <div class="pill-badge">
           <span class="pulse-dot"></span>
-          <span>v0.1.0 REFERENCE NODE LIVE &middot; 0% PRE-MINE &middot; 21M HARD CAP</span>
+          <span>v0.2.0 P2P &amp; ACID STORAGE LIVE &middot; 0% PRE-MINE &middot; 21M HARD CAP</span>
         </div>
 
         <h1>
@@ -457,7 +457,7 @@
     <section id="crates" class="section container">
       <div class="section-head reveal">
         <p class="eyebrow">MODULAR RUST ARCHITECTURE</p>
-        <h2>Eight audited-dependency crates. Zero stubs.</h2>
+        <h2>Ten audited-dependency crates. Zero stubs.</h2>
         <p class="section-sub">Click any crate to inspect its exact role, cryptographic stack, and source link.</p>
       </div>
 
@@ -601,8 +601,12 @@
             <button class="copy-btn" data-copy="cargo run --bin turing-cli -- demo-e2e" type="button">Copy</button>
           </div>
           <div class="qs-row">
-            <code>cargo run --bin turingd -- --listen 127.0.0.1:8545</code>
-            <button class="copy-btn" data-copy="cargo run --bin turingd -- --listen 127.0.0.1:8545" type="button">Copy</button>
+            <code>cargo run --bin turing-cli -- p2p-demo</code>
+            <button class="copy-btn" data-copy="cargo run --bin turing-cli -- p2p-demo" type="button">Copy</button>
+          </div>
+          <div class="qs-row">
+            <code>cargo run --bin turingd -- --role leader --data-dir .turing-n1</code>
+            <button class="copy-btn" data-copy="cargo run --bin turingd -- --role leader --data-dir .turing-n1" type="button">Copy</button>
           </div>
           <div class="qs-row">
             <code>python3 sim/turing_econ_sim.py --verify</code>
@@ -621,24 +625,24 @@
 
       <div class="roadmap-grid">
         <article class="road-card active spotlight-card reveal">
-          <span class="road-phase">PHASE 0 &middot; LIVE NOW</span>
-          <h3>v0.1 Reference Implementation</h3>
-          <p>All 8 Rust crates, 19 passing tests, zero Clippy warnings, live 4-node BFT devnet API, Blood WASM ABI, Whitepaper, and Python attack simulator.</p>
+          <span class="road-phase">PHASE 0 &middot; SHIPPED</span>
+          <h3>v0.1 Reference L1 Core</h3>
+          <p>8 core Rust crates, Ed25519 BFT QuorumCerts, Native Agent Accounts, Blood WASM ABI, Whitepaper, and live HTTPS landing page.</p>
         </article>
-        <article class="road-card spotlight-card reveal" data-delay="80">
-          <span class="road-phase">PHASE 1 &middot; NEXT</span>
-          <h3>Public P2P Testnet &amp; Explorer</h3>
-          <p>libp2p gossip transport, persistent authenticated DB, expanded fair-launch bootstrap float curve, and live web block explorer &amp; agent wallet UI.</p>
+        <article class="road-card active spotlight-card reveal" data-delay="80">
+          <span class="road-phase">PHASE 1 &middot; LIVE IN v0.2</span>
+          <h3>P2P Network &amp; ACID Storage</h3>
+          <p>Durable <code>redb</code> storage, Ed25519-authenticated TCP P2P gossip &amp; catch-up sync, multi-process <code>turingd</code>, and cubic scarcity float curve.</p>
         </article>
         <article class="road-card spotlight-card reveal" data-delay="140">
-          <span class="road-phase">PHASE 2 &middot; HARDENING</span>
-          <h3>ECVRF, TEE Quotes &amp; Audits</h3>
-          <p>RFC 9381 <code>ECVRF-EDWARDS25519-SHA512-ELL2</code> upgrade, NVIDIA H100/B200 CC &amp; Intel TDX attestation validation, and independent security audits.</p>
+          <span class="road-phase">PHASE 2 &middot; NEXT</span>
+          <h3>Live LLM Worker &amp; Explorer</h3>
+          <p>Standalone Ollama/llama.cpp verifiable inference daemon, interactive web block explorer &amp; agent wallet dashboard, RFC 9381 ECVRF &amp; TEE quotes.</p>
         </article>
         <article class="road-card spotlight-card reveal" data-delay="200">
           <span class="road-phase">PHASE 3 &middot; LAUNCH</span>
           <h3>Incentivized Race &amp; Mainnet</h3>
-          <p>60-day open Incentivized Compute Testnet validating real open-weight LLM inference, followed by permissionless zero-premine Genesis Mainnet.</p>
+          <p>Third-party security audits and a 60-day open Incentivized Compute Testnet, followed by permissionless zero-premine Genesis Mainnet.</p>
         </article>
       </div>
     </section>

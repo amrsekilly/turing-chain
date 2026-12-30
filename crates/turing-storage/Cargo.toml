@@ -1,0 +1,18 @@
+[package]
+name = "turing-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Durable ACID redb block, state snapshot, and transaction index storage for Turing Chain"
+
+[dependencies]
+redb.workspace = true
+turing-crypto.workspace = true
+turing-types.workspace = true
+turing-state.workspace = true
+bincode.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+turing-consensus.workspace = true

@@ -30,8 +30,10 @@ enum Commands {
     Genesis,
     /// Generate a fresh Ed25519 signing identity + X25519 encryption keypair.
     Keygen,
-    /// Run a complete live cryptographic end-to-end demo across all 8 Rust crates.
+    /// Run a complete live cryptographic end-to-end demo across all crates.
     DemoE2e,
+    /// Run a live multi-node TCP P2P gossip, crash-restart persistence, and catch-up sync demo.
+    P2pDemo,
 }
 
 fn fmt_trng(ops: u128) -> String {
@@ -78,7 +80,185 @@ fn main() {
             );
         }
         Commands::DemoE2e => run_demo_e2e(),
+        Commands::P2pDemo => run_p2p_demo(),
     }
+}
+
+fn run_p2p_demo() {
+    let rt = tokio::runtime::Runtime::new().expect("start tokio runtime");
+    rt.block_on(async {
+        use tempfile::TempDir;
+        use tokio::time::{sleep, Duration};
+        use turing_p2p::P2pHandle;
+        use turing_storage::ChainStore;
+
+        println!("==================================================================");
+        println!("  TURING CHAIN (TRNG) v0.2 — MULTI-NODE P2P & ACID STORAGE DEMO");
+        println!("  Real TCP Sockets | Ed25519 Handshakes | redb ACID Persistence");
+        println!("==================================================================\n");
+
+        let genesis = GenesisConfig::canonical();
+        let d_a = TempDir::new().unwrap();
+        let d_b = TempDir::new().unwrap();
+        let d_c = TempDir::new().unwrap();
+        let d_d = TempDir::new().unwrap();
+        let b_db = d_b.path().join("node_b.redb");
+
+        let n_a = P2pHandle::start(
+            "127.0.0.1:0",
+            Keypair::from_seed([1u8; 32]),
+            ChainStore::open(d_a.path().join("node_a.redb")).unwrap(),
+            &genesis,
+            vec![],
+        )
+        .await
+        .unwrap();
+        let n_b = P2pHandle::start(
+            "127.0.0.1:0",
+            Keypair::from_seed([2u8; 32]),
+            ChainStore::open(&b_db).unwrap(),
+            &genesis,
+            vec![n_a.local_addr().to_string()],
+        )
+        .await
+        .unwrap();
+        let n_c = P2pHandle::start(
+            "127.0.0.1:0",
+            Keypair::from_seed([3u8; 32]),
+            ChainStore::open(d_c.path().join("node_c.redb")).unwrap(),
+            &genesis,
+            vec![n_b.local_addr().to_string()],
+        )
+        .await
+        .unwrap();
+
+        sleep(Duration::from_millis(200)).await;
+        println!(
+            "[1/4] Spawned 3 TCP P2P nodes: A={} <-> B={} <-> C={}",
+            n_a.local_addr(),
+            n_b.local_addr(),
+            n_c.local_addr()
+        );
+
+        // Produce Block 1 (bootstrap) & Block 2 (Native Agent Account creation) on Node A.
+        let val_keys: Vec<Keypair> = (0..4u8).map(|i| Keypair::from_seed([40 + i; 32])).collect();
+        let mut cluster =
+            LocalBftCluster::new(ChainState::from_genesis(genesis.clone()), val_keys);
+        let step_seed = Hash::digest_domain(
+            b"turing-epoch-vrf-step-v1",
+            &[&cluster.head_state().vrf_epoch_seed.0, &1u64.to_le_bytes()],
+        );
+        let mut b1_txs = Vec::new();
+        for i in 0..4u8 {
+            let kp = Keypair::from_seed([40 + i; 32]);
+            let enc = EncryptionKeypair::from_seed([80 + i; 32]);
+            b1_txs.push(Transaction::new_signed(
+                &kp,
+                CHAIN_ID,
+                0,
+                0,
+                TxPayload::SubmitGenesisBootstrapWork {
+                    challenge_nonce: find_bootstrap_nonce(step_seed, kp.address()),
+                    logit_merkle_root: Hash::digest(&[i + 1]),
+                    output_hash: Hash::digest(&[i + 11]),
+                    encryption_pubkey: enc.public_key(),
+                    supported_models: vec!["qwen-2.5-32b-q4".to_string()],
+                },
+            ));
+        }
+        let (b1, _) = cluster
+            .commit_block(
+                b1_txs,
+                genesis.genesis_timestamp_ms + 800,
+                &[true, true, true, true],
+            )
+            .unwrap();
+        let s1 = cluster.head_state().clone();
+
+        let owner = Keypair::from_seed([40u8; 32]);
+        let agent = Keypair::from_seed([91u8; 32]);
+        let tx2 = Transaction::new_signed(
+            &owner,
+            CHAIN_ID,
+            1,
+            0,
+            TxPayload::CreateAgentAccount {
+                agent_address: agent.address(),
+                initial_funding: 15 * OPS_PER_TRNG,
+                policy: AgentPolicy {
+                    max_per_tx: 5 * OPS_PER_TRNG,
+                    max_per_window: 10 * OPS_PER_TRNG,
+                    window_blocks: 50,
+                    allowed_recipients: vec![Keypair::from_seed([41u8; 32]).address()],
+                    allowed_models: vec!["qwen-2.5-32b-q4".to_string()],
+                    expires_at_height: 500,
+                    frozen: false,
+                },
+            },
+        );
+        let (b2, _) = cluster
+            .commit_block(
+                vec![tx2.clone()],
+                genesis.genesis_timestamp_ms + 1600,
+                &[true, true, true, true],
+            )
+            .unwrap();
+        let s2 = cluster.head_state().clone();
+        let expected_root = s2.compute_state_root();
+
+        n_a.commit_and_broadcast_block(b1, s1).await.unwrap();
+        sleep(Duration::from_millis(200)).await;
+        n_a.commit_and_broadcast_block(b2, s2).await.unwrap();
+        sleep(Duration::from_millis(300)).await;
+
+        let c_snap = n_c.status_snapshot().await;
+        assert_eq!(c_snap.head_height, 2);
+        assert_eq!(c_snap.state.compute_state_root(), expected_root);
+        println!(
+            "[2/4] Multi-hop gossip verified (A -> B -> C): height={} | state_root={}",
+            c_snap.head_height,
+            &expected_root.to_hex()[..24]
+        );
+
+        // Copy Node B's live redb file to a fresh path and reopen it cleanly from disk
+        // (proving exact persisted on-disk ACID durability across a cold restart).
+        let b_reopen_db = d_b.path().join("node_b_restarted.redb");
+        std::fs::copy(&b_db, &b_reopen_db).unwrap();
+        let b_store_reopened = ChainStore::open(&b_reopen_db).unwrap();
+        let (loaded_state, loaded_h, _) =
+            b_store_reopened.init_or_load_genesis(&genesis).unwrap();
+        assert_eq!(loaded_h, 2);
+        assert_eq!(loaded_state.compute_state_root(), expected_root);
+        assert_eq!(
+            b_store_reopened.get_tx_height(&tx2.tx_id()).unwrap(),
+            Some(2)
+        );
+        println!(
+            "[3/4] Node B ACID redb cold-restart verified: height={} | tx indexed in block 2 | root matched",
+            loaded_h
+        );
+
+        // Spawn late-joining Node D connected only to C; verifies catch-up SyncRequest/SyncResponse.
+        let n_d = P2pHandle::start(
+            "127.0.0.1:0",
+            Keypair::from_seed([4u8; 32]),
+            ChainStore::open(d_d.path().join("node_d.redb")).unwrap(),
+            &genesis,
+            vec![n_c.local_addr().to_string()],
+        )
+        .await
+        .unwrap();
+        sleep(Duration::from_millis(350)).await;
+        let d_snap = n_d.status_snapshot().await;
+        assert_eq!(d_snap.head_height, 2);
+        assert_eq!(d_snap.state.compute_state_root(), expected_root);
+        println!(
+            "[4/4] Late-joining Node D synced from genesis -> height={} | state_root={}\n",
+            d_snap.head_height,
+            &d_snap.state.compute_state_root().to_hex()[..24]
+        );
+        println!("ALL v0.2 P2P & STORAGE INVARIANTS VERIFIED.");
+    });
 }
 
 fn run_demo_e2e() {

@@ -2,6 +2,10 @@
 /target
 Cargo.lock
 
+# Local node data & databases
+.turing-data/
+*.redb
+
 # Secrets and local keys — NEVER commit
 *.key
 *.pem

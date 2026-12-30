@@ -1,0 +1,20 @@
+[package]
+name = "turing-p2p"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Authenticated length-prefixed TCP P2P gossip and block-sync layer for Turing Chain"
+
+[dependencies]
+tokio.workspace = true
+bincode.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+turing-crypto.workspace = true
+turing-types.workspace = true
+turing-state.workspace = true
+turing-consensus.workspace = true
+turing-storage.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

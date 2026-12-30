@@ -84,8 +84,14 @@ $$\mathbb{E}[\text{cheat}] \le J - p \cdot k \cdot J = J(1 - 5.0) = -4J < 0$$
 
 Slashed collateral is split **50% burned** (permanently tightening supply) and **50% paid as bounty** to the honest VRF auditor, while the requester's unburned escrow is refunded.
 
-### Hard Supply Guarantee
+### Hard Supply & Healthy Float Guarantee
 Because $\sum_{e=0}^{\infty} E_e = 21{,}000{,}000\text{ TRNG}$ and every mint checks `MAX_SUPPLY_OPS - total_minted`, the protocol can **never** exceed 21,000,000 TRNG.
+
+To prevent extreme long-term AI demand from burning circulating money supply down to zero, v0.2 pairs a **2,100,000 TRNG fair-launch Phase 0 float** (10% of the 21M cap, 0% pre-mine) with a **cubic scarcity-scaled burn floor**:
+
+$$B_{\text{eff}}(S) = \max\!\left(1\text{ op},\; B_0 \cdot \left(\frac{\min(S,\, S_{\text{target}})}{S_{\text{target}}}\right)^3\right)$$
+
+Because the subsidy cap $M \le 0.80 \cdot B_{\text{eff}}(S)$ scales alongside it, wash-compute EV remains strictly negative at **every** scarcity level while keeping circulating supply smoothly liquid across Low, Medium, and High 10-year adoption scenarios.
 
 ## 5. Native Agent Accounts
 
@@ -123,11 +129,16 @@ The core node is written in memory-safe **Rust** using audited cryptography (`ed
 
 **Blood** serves as the flagship effect-typed contract language via the `turing_effects` host import namespace (`needs { Ledger, AgentGuard, ComputeOracle }`), making nondeterministic side effects impossible to hide in contract signatures.
 
-## 9. Honest v0.1 Security Disclosures & Mainnet Roadmap
+## 9. Honest v0.2 Security Disclosures & Mainnet Roadmap
 
-This repository is a complete, tested **v0.1 reference implementation** — it is **not yet audited for real-money mainnet value**. Before Mainnet Launch:
+**Shipped in v0.2.0:**
+- Durable ACID `redb` block, state-snapshot, and hash/tx index storage (`turing-storage`).
+- Ed25519-authenticated TCP P2P gossip, `QuorumCert` verification on receipt, and automatic catch-up block sync (`turing-p2p`).
+- Scarcity-scaled burn floor and verified 10-year healthy circulating float (`turing-economics` + `sim/turing_econ_sim.py`).
+
+**Remaining before Mainnet Launch:**
 1. Upgrade deterministic Ed25519 VRF wrapper to **RFC 9381 `ECVRF-EDWARDS25519-SHA512-ELL2`**.
-2. Add full libp2p gossip/networking layer and persistent RocksDB/MDBX storage.
+2. Upgrade custom TCP framing to encrypted Noise/libp2p transport with peer reputation and rate limiting.
 3. Integrate vendor certificate-chain verification for NVIDIA H100/B200 CC and Intel TDX attestation quotes (`TeeQuote`).
 4. Complete third-party cryptographic and consensus security audits plus a 60-day open Incentivized Compute Testnet.
 

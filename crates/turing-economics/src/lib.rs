@@ -26,6 +26,37 @@ pub const AUDITOR_BOUNTY_BPS: u128 = 5_000;
 /// Phase 0 fair-launch reward per verified genesis bootstrap compute proof (250 TRNG).
 pub const BOOTSTRAP_REWARD_OPS: u128 = 250 * OPS_PER_TRNG;
 
+/// Target fair-launch circulating float earned via open Phase 0 Proof-of-Useful-Compute
+/// (2,100,000 TRNG = 10% of the 21M hard cap; 0% pre-mine, 0% insider allocation).
+pub const MAINNET_FAIR_LAUNCH_FLOAT_OPS: u128 = 2_100_000 * OPS_PER_TRNG;
+
+/// Scales the per-unit TRNG fee-burn floor smoothly under scarcity using a
+/// cubic cushion (`(circulating / target_float)^3`).
+///
+/// Mirrors real-world fee-rate dynamics (like sat/vByte scaling superlinearly as
+/// purchasing power rises): even under extreme 1,000x AI inference growth, the network
+/// preserves a healthy liquid float — while always remaining `>= 1 op` and
+/// strictly preserving `minted_subsidy <= 0.80 * burned_fee` (negative wash EV).
+pub fn effective_burn_floor_per_unit(
+    circulating_supply: u128,
+    target_float: u128,
+    base_floor_per_unit: u128,
+) -> u128 {
+    if target_float == 0 || base_floor_per_unit == 0 {
+        return 1;
+    }
+    let ratio_bps = circulating_supply
+        .min(target_float)
+        .saturating_mul(10_000)
+        .saturating_div(target_float);
+    let quad_bps = ratio_bps.saturating_mul(ratio_bps).saturating_div(10_000);
+    let cubic_bps = quad_bps.saturating_mul(ratio_bps).saturating_div(10_000);
+    base_floor_per_unit
+        .saturating_mul(cubic_bps)
+        .saturating_div(10_000)
+        .max(1)
+}
+
 /// Operational economic parameters (tunable only within immutable hard bounds).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EconomicsParams {
@@ -256,6 +287,45 @@ mod tests {
             let worker = select_worker_blind_vrf(Hash::ZERO, job_id, &workers).unwrap();
             let auditor = select_auditor_vrf(Hash::ZERO, job_id, worker, &workers).unwrap();
             assert_ne!(worker, auditor);
+        }
+    }
+
+    #[test]
+    fn scarcity_scaled_burn_floor_preserves_float_and_anti_wash_ev() {
+        let params = EconomicsParams::default();
+        let full = effective_burn_floor_per_unit(
+            MAINNET_FAIR_LAUNCH_FLOAT_OPS,
+            MAINNET_FAIR_LAUNCH_FLOAT_OPS,
+            params.fee_burn_floor_per_unit,
+        );
+        let half = effective_burn_floor_per_unit(
+            MAINNET_FAIR_LAUNCH_FLOAT_OPS / 2,
+            MAINNET_FAIR_LAUNCH_FLOAT_OPS,
+            params.fee_burn_floor_per_unit,
+        );
+        let scarce = effective_burn_floor_per_unit(
+            1_000 * OPS_PER_TRNG,
+            MAINNET_FAIR_LAUNCH_FLOAT_OPS,
+            params.fee_burn_floor_per_unit,
+        );
+        let tiny = effective_burn_floor_per_unit(
+            0,
+            MAINNET_FAIR_LAUNCH_FLOAT_OPS,
+            params.fee_burn_floor_per_unit,
+        );
+
+        assert_eq!(full, params.fee_burn_floor_per_unit);
+        assert_eq!(half, params.fee_burn_floor_per_unit / 8);
+        assert!(scarce >= 1 && scarce < half);
+        assert_eq!(tiny, 1);
+
+        // Wash-compute EV stays strictly negative at every scarcity level!
+        for unit_floor in [full, half, scarce, tiny] {
+            let burn = unit_floor.saturating_mul(20);
+            let settlement =
+                calculate_job_settlement(burn * 2, burn, epoch_emission_cap(0), 0, &params);
+            assert!(settlement.minted_subsidy < burn);
+            assert!(settlement.net_supply_delta < 0);
         }
     }
 }

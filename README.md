@@ -30,36 +30,42 @@
 crates/
 ├── turing-crypto     # Ed25519, BLAKE3, deterministic VRF, Merkle trees, X25519+ChaCha20-Poly1305
 ├── turing-types      # Agent Accounts, Compute Jobs, GovAction, Blocks, Canonical Genesis (0% pre-mine)
-├── turing-economics  # Immutable 21M cap, BME, Blind VRF routing, fee-burn floor, slashing math
+├── turing-economics  # Immutable 21M cap, BME, scarcity-scaled burn floor, Blind VRF & slashing math
 ├── turing-vm         # Fuel-metered sandboxed WASM VM & Blood `turing_effects` host ABI
 ├── turing-state      # Deterministic STF enforcing policies, audits, slashing, governance & WASM
 ├── turing-consensus  # Decoupled 2-phase BFT, QuorumCert verification, equivocation, 4-node cluster
+├── turing-storage    # Durable ACID `redb` block, hash/tx index & state snapshot persistence
+├── turing-p2p        # Authenticated TCP P2P gossip, QuorumCert replay & catch-up block sync
 ├── turing-worker     # Fixed-point bit-exact reference transformer + Ollama/vLLM OpenAI adapter
-└── turing-node       # `turingd` (local 4-node devnet + HTTP API) & `turing-cli`
+└── turing-node       # `turingd` (multi-node durable P2P node + REST API) & `turing-cli`
 sdk/blood/            # Flagship effect-typed Blood WASM smart contract interfaces & examples
-sim/                  # Pure Python 3 cryptoeconomic verifier & 10-year supply simulator
-site/                 # Minimalist static landing page for turingchain.org
+sim/                  # Pure Python 3 cryptoeconomic verifier & 10-year supply float simulator
+site/                 # Interactive landing page for turingchain.org
 ```
 
 ## Quickstart
 
 ```bash
-# Run all unit & integration tests across all 8 Rust crates
+# Run all unit & integration tests across all 10 Rust crates
 cargo test --workspace
 
 # Run the live zero-mock end-to-end protocol demo
 cargo run --bin turing-cli -- demo-e2e
 
+# Run the multi-node TCP P2P gossip, ACID restart & catch-up sync demo
+cargo run --bin turing-cli -- p2p-demo
+
 # Inspect canonical zero-premine Genesis Block 0
 cargo run --bin turing-cli -- genesis
 
-# Start the local 4-validator BFT devnet + JSON REST API on http://127.0.0.1:8545
-cargo run --bin turingd
+# Start a durable leader node & a syncing replica node on separate processes
+cargo run --bin turingd -- --role leader --data-dir .turing-n1 --listen 127.0.0.1:8545 --p2p-listen 127.0.0.1:9001
+cargo run --bin turingd -- --role replica --data-dir .turing-n2 --listen 127.0.0.1:8546 --p2p-listen 127.0.0.1:9002 --peers 127.0.0.1:9001
 
-# Verify cryptoeconomic invariants & 10-year supply trajectories
+# Verify cryptoeconomic invariants & 10-year supply float trajectories
 python3 sim/turing_econ_sim.py --verify
 ```
 
 ## Status
 
-`v0.1.0` is a tested, open-source reference implementation released under MIT/Apache-2.0 for public peer review and testnet evolution. It has **not** undergone third-party mainnet security audits yet — see [SECURITY.md](./SECURITY.md) and Section 9 of [WHITEPAPER.md](./WHITEPAPER.md) before running in production.
+`v0.2.0` adds durable ACID `redb` storage, Ed25519-authenticated multi-node TCP P2P networking with automatic catch-up sync, and a scarcity-scaled fee-burn floor preserving a healthy circulating float over 10+ years. It has **not** undergone third-party mainnet security audits yet — see [SECURITY.md](./SECURITY.md) and Section 9 of [WHITEPAPER.md](./WHITEPAPER.md) before running in production.

@@ -562,6 +562,30 @@
       url: "https://github.com/amrsekilly/turing-chain/tree/main/crates/turing-consensus",
     },
     {
+      name: "turing-storage",
+      summary: "Durable embedded ACID database backed by redb persisting blocks, hash/tx indexes, and latest ChainState atomically.",
+      deps: "redb 2, turing-crypto, turing-types, turing-state",
+      items: [
+        "5 ACID tables: META, BLOCKS, BLOCK_HASH_INDEX, STATE_SNAPSHOT, TX_INDEX",
+        "Single atomic write txn per finalized block (crash-safe)",
+        "Genesis hash verification on reopen rejects forked DBs",
+        "Contiguous block range reads powering P2P catch-up sync",
+      ],
+      url: "https://github.com/amrsekilly/turing-chain/tree/main/crates/turing-storage",
+    },
+    {
+      name: "turing-p2p",
+      summary: "Authenticated length-prefixed TCP P2P gossip & block-sync layer for real multi-process Turing Chain networks.",
+      deps: "tokio, bincode, turing-consensus, turing-storage",
+      items: [
+        "Ed25519-signed mutual PeerHandshake verifying chain_id & genesis",
+        "8 MiB max wire frame cap against DoS OOM attacks",
+        "Multi-hop deduplicated tx & block gossip with full STF replay",
+        "Automatic SyncRequest / SyncResponse catch-up for late joiners",
+      ],
+      url: "https://github.com/amrsekilly/turing-chain/tree/main/crates/turing-p2p",
+    },
+    {
       name: "turing-worker",
       summary: "Verifiable deterministic AI inference worker supporting both a bit-exact reference engine and local Ollama/vLLM.",
       deps: "turing-crypto, turing-types, serde_json",
