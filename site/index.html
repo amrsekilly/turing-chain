@@ -4,71 +4,665 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Turing Chain (TRNG) — Verifiable AI Compute &amp; Agent Money</title>
-  <meta name="description" content="Fair-launch sovereign L1 cryptocurrency with 0% pre-mine, 21M hard cap, verifiable AI inference, and Native Agent Accounts." />
+  <meta name="description" content="Fair-launch sovereign L1 cryptocurrency with 0% pre-mine, 21,000,000 TRNG hard cap, decoupled BFT finality, verifiable open-weight AI inference, and Native Agent Accounts." />
+
+  <!-- OpenGraph / Twitter -->
+  <meta property="og:title" content="Turing Chain (TRNG) — Sound Money for the Autonomous AI Economy" />
+  <meta property="og:description" content="0% pre-mine. 21M hard cap. Sub-second decoupled BFT. Verifiable AI compute issuance &amp; protocol-enforced Native Agent Accounts." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://turingchain.org" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#05070b" />
+
+  <!-- Inline SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2307090d'/%3E%3Cpath d='M16 20h32v8H36v20h-8V28H16z' fill='%233ef2b2'/%3E%3Ccircle cx='48' cy='44' r='5' fill='%2338bdf8'/%3E%3C/svg%3E" />
+
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <header class="hero">
-    <nav class="nav">
-      <a class="brand" href="/">TURING CHAIN <span>TRNG</span></a>
-      <div class="links">
-        <a href="#pillars">Architecture</a>
-        <a href="#genesis">Genesis</a>
-        <a href="https://github.com/amrsekilly/turing-chain/blob/main/WHITEPAPER.md">Whitepaper</a>
-        <a href="https://github.com/amrsekilly/turing-chain">GitHub</a>
-      </div>
-    </nav>
+  <div id="scroll-progress" aria-hidden="true"></div>
 
-    <div class="hero-copy">
-      <p class="eyebrow">0% PRE-MINE &middot; 21,000,000 TRNG HARD CAP &middot; OPEN SOURCE</p>
-      <h1>Sound money for the<br />autonomous AI economy.</h1>
-      <p class="lead">
-        Bitcoin secured peer-to-peer cash with wasted hashes. Turing Chain secures sub-second L1
-        settlement with decoupled BFT, mints 100% of new coins through verifiable open-weight AI
-        compute, and protects autonomous agents with protocol-enforced spending guardrails.
-      </p>
-      <div class="cta-row">
-        <a class="btn primary" href="https://github.com/amrsekilly/turing-chain/blob/main/WHITEPAPER.md">Read Whitepaper</a>
-        <a class="btn secondary" href="https://github.com/amrsekilly/turing-chain">Explore Code</a>
-      </div>
+  <!-- Sticky Frosted Navbar -->
+  <header class="navbar" id="navbar">
+    <div class="nav-inner">
+      <a class="brand" href="#top" aria-label="Turing Chain Home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22">
+            <rect width="32" height="32" rx="8" fill="#102520" stroke="#3ef2b2" stroke-opacity="0.45" />
+            <path d="M8 10h16v4h-6v10h-4V14H8z" fill="#3ef2b2" />
+            <circle cx="24" cy="22" r="2.5" fill="#38bdf8" />
+          </svg>
+        </span>
+        <span class="brand-text">TURING CHAIN</span>
+        <span class="brand-ticker">TRNG</span>
+      </a>
+
+      <nav class="nav-links" id="nav-links" aria-label="Primary">
+        <a href="#architecture">Architecture</a>
+        <a href="#agent-guard">Agent Guard</a>
+        <a href="#economics">Economics</a>
+        <a href="#crates">Crates</a>
+        <a href="#blood-sdk">Blood SDK</a>
+        <a href="#genesis">Genesis</a>
+        <a class="nav-gh" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+
+      <button class="nav-toggle" id="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
     </div>
   </header>
 
+  <!-- Hero Section with Interactive Canvas Mesh -->
+  <section id="top" class="hero">
+    <canvas id="mesh-canvas" aria-hidden="true"></canvas>
+    <div class="hero-glow" aria-hidden="true"></div>
+
+    <div class="container hero-grid">
+      <div class="hero-copy reveal">
+        <div class="pill-badge">
+          <span class="pulse-dot"></span>
+          <span>v0.1.0 REFERENCE NODE LIVE &middot; 0% PRE-MINE &middot; 21M HARD CAP</span>
+        </div>
+
+        <h1>
+          Sound money for the<br />
+          <span class="gradient-text">autonomous AI economy.</span>
+        </h1>
+
+        <p class="lead">
+          Bitcoin secured peer-to-peer cash with discarded hashes. Turing Chain decouples sub-second
+          <strong>BFT finality</strong> from issuance, minting 100% of new <code>TRNG</code> solely
+          through <strong>verifiable open-weight AI inference</strong> &mdash; while defending
+          autonomous agents with protocol-enforced spending guardrails.
+        </p>
+
+        <div class="cta-row">
+          <a class="btn primary" href="#agent-guard">Try Live Sandbox</a>
+          <a class="btn secondary" href="https://github.com/amrsekilly/turing-chain/blob/main/WHITEPAPER.md" target="_blank" rel="noopener">Read Whitepaper</a>
+          <a class="btn ghost" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">Explore Source &rarr;</a>
+        </div>
+
+        <div class="hero-metrics" aria-label="Key Protocol Invariants">
+          <div class="metric">
+            <span class="metric-val" data-count="21000000" data-format="comma">21,000,000</span>
+            <span class="metric-lbl">Immutable TRNG Cap</span>
+          </div>
+          <div class="metric">
+            <span class="metric-val" data-count="0" data-suffix="%">0%</span>
+            <span class="metric-lbl">Insider / VC Pre-Mine</span>
+          </div>
+          <div class="metric">
+            <span class="metric-val">&lt; 1s</span>
+            <span class="metric-lbl">BFT Quorum Finality</span>
+          </div>
+          <div class="metric">
+            <span class="metric-val" data-count="50" data-suffix="×">50&times;</span>
+            <span class="metric-lbl">Fraud Slash Penalty</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Live Protocol Terminal -->
+      <div class="hero-terminal spotlight-card reveal" data-delay="120">
+        <div class="term-chrome">
+          <div class="term-dots" aria-hidden="true">
+            <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          </div>
+          <span class="term-title">turing-cli &mdash; demo-e2e</span>
+          <button class="term-replay" id="term-replay" type="button" title="Replay demo output">&#x21bb; Replay</button>
+        </div>
+        <div class="term-body" id="term-body" aria-live="polite"></div>
+        <div class="term-footer">
+          <span class="term-status"><span class="pulse-dot sm"></span> 4/4 Ed25519 QuorumCert Verified</span>
+          <span class="mono-dim">chain_id: turing-mainnet-1</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Ticker Ribbon -->
+  <div class="ribbon" aria-hidden="true">
+    <div class="ribbon-track">
+      <span>0% PRE-MINE</span><span>&bull;</span>
+      <span>21,000,000 TRNG HARD CAP</span><span>&bull;</span>
+      <span>DECOUPLED TWO-PHASE BFT</span><span>&bull;</span>
+      <span>BLIND VRF WORKER ROUTING</span><span>&bull;</span>
+      <span>NATIVE AGENT ACCOUNTS</span><span>&bull;</span>
+      <span>X25519 + CHACHA20-POLY1305 PRIVACY</span><span>&bull;</span>
+      <span>BIT-EXACT LOGIT MERKLE ROOTS</span><span>&bull;</span>
+      <span>WASMTIME + BLOOD EFFECTS ABI</span><span>&bull;</span>
+      <span>BICAMERAL GOVERNANCE</span><span>&bull;</span>
+      <span>0% PRE-MINE</span><span>&bull;</span>
+      <span>21,000,000 TRNG HARD CAP</span><span>&bull;</span>
+      <span>DECOUPLED TWO-PHASE BFT</span><span>&bull;</span>
+      <span>BLIND VRF WORKER ROUTING</span><span>&bull;</span>
+      <span>NATIVE AGENT ACCOUNTS</span><span>&bull;</span>
+      <span>X25519 + CHACHA20-POLY1305 PRIVACY</span><span>&bull;</span>
+      <span>BIT-EXACT LOGIT MERKLE ROOTS</span><span>&bull;</span>
+      <span>WASMTIME + BLOOD EFFECTS ABI</span><span>&bull;</span>
+      <span>BICAMERAL GOVERNANCE</span><span>&bull;</span>
+    </div>
+  </div>
+
   <main>
-    <section id="pillars" class="grid">
-      <article class="card">
-        <h3>Decoupled BFT + Useful Compute</h3>
-        <p>Fast two-phase BFT validators finalize blocks in &lt;1s with Ed25519 QuorumCerts, while 100% of newly minted TRNG rewards verified AI inference.</p>
-      </article>
-      <article class="card">
-        <h3>Anti-Wash-Compute Economics</h3>
-        <p>Blind VRF worker assignment and a mandatory fee-burn floor guarantee fake self-submitted jobs are strictly negative EV — driving net deflation at scale.</p>
-      </article>
-      <article class="card">
-        <h3>Native Agent Accounts</h3>
-        <p>Per-transaction caps, resetting rate-limit windows, recipient/model allowlists, expiry heights, and instant owner kill-switches stop prompt-injection drains at L1.</p>
-      </article>
-      <article class="card">
-        <h3>Hybrid Privacy &amp; Blood WASM</h3>
-        <p>Prompts stay off-chain E2E encrypted (X25519 + ChaCha20-Poly1305) with sealed auditor envelopes. Contracts run in a fuel-metered WASM VM with Blood&rsquo;s effect ABI.</p>
-      </article>
+    <!-- Core Pillars Bento Grid -->
+    <section class="section container">
+      <div class="section-head reveal">
+        <p class="eyebrow">FOUR INTERLOCKING BREAKTHROUGHS</p>
+        <h2>Engineered for machines, auditable by humans.</h2>
+        <p class="section-sub">
+          Every core invariant is enforced deterministically in memory-safe Rust &mdash; verified by unit tests,
+          fuzzable state transitions, and a standalone cryptoeconomic simulator.
+        </p>
+      </div>
+
+      <div class="bento-grid">
+        <article class="bento-card wide spotlight-card reveal">
+          <div class="card-icon emerald">01</div>
+          <h3>Decoupled BFT + Proof-of-Useful-Compute</h3>
+          <p>
+            Fast two-phase BFT validators finalize blocks in sub-second time using Ed25519
+            <code>QuorumCert</code>s (&gt; 2/3 stake) with cryptographic equivocation detection.
+            Meanwhile, <strong>100% of newly minted TRNG</strong> flows exclusively to staked compute
+            workers proving deterministic open-weight AI inference.
+          </p>
+          <div class="chip-row">
+            <span class="chip">Zero Chain Halts</span>
+            <span class="chip">No Fake-Job 51% Attacks</span>
+            <span class="chip">Equivocation Proofs</span>
+          </div>
+        </article>
+
+        <article class="bento-card spotlight-card reveal" data-delay="80">
+          <div class="card-icon cyan">02</div>
+          <h3>Anti-Wash-Compute BME</h3>
+          <p>
+            Blind VRF routing prevents requesters from picking their own GPU. A mandatory fee-burn floor
+            and <code>0.80&times;</code> subsidy ceiling guarantee self-submitted fake jobs lose money even
+            at 100% collusion.
+          </p>
+        </article>
+
+        <article class="bento-card spotlight-card reveal" data-delay="120">
+          <div class="card-icon amber">03</div>
+          <h3>Native Agent Accounts</h3>
+          <p>
+            First-class state objects enforce per-tx caps, resetting rate-limit windows, recipient/model
+            allowlists, expiry heights, and instant owner kill-switches &mdash; stopping prompt-injection
+            drains directly at Layer 1.
+          </p>
+        </article>
+
+        <article class="bento-card wide spotlight-card reveal" data-delay="160">
+          <div class="card-icon violet">04</div>
+          <h3>Hybrid Privacy &amp; Blood-Aligned WASM VM</h3>
+          <p>
+            Raw prompts never touch the ledger. Clients encrypt once with <code>ChaCha20-Poly1305</code>
+            and wrap the symmetric DEK via <code>X25519</code> ECDH separately for the VRF-assigned worker
+            and sealed spot-check auditor. Smart contracts run inside a fuel-metered <code>wasmtime</code>
+            sandbox exposing Blood&rsquo;s explicit <code>turing_effects</code> ABI.
+          </p>
+          <div class="chip-row">
+            <span class="chip">16 MiB Memory Cap</span>
+            <span class="chip">Zero OS / Clock / FS</span>
+            <span class="chip">Opt-In Confidential TEE</span>
+          </div>
+        </article>
+      </div>
     </section>
 
-    <section id="genesis" class="genesis-box">
-      <p class="eyebrow">BLOCK 0 &mdash; BITCOIN-INSPIRED FAIR LAUNCH</p>
-      <h2>Zero insiders. Verifiable from day one.</h2>
-      <blockquote>
-        &ldquo;Turing Chain Genesis &mdash; 2026-12-30 &mdash; Verifiable Useful Compute &amp; Autonomous Agent Money (turingchain.org)&rdquo;
-      </blockquote>
-      <pre><code>cargo test --workspace
-cargo run --bin turing-cli -- demo-e2e
-python3 sim/turing_econ_sim.py --verify</code></pre>
+    <!-- Interactive 6-Stage Protocol Lifecycle -->
+    <section id="architecture" class="section container">
+      <div class="section-head reveal">
+        <p class="eyebrow">END-TO-END TRANSACTION &amp; COMPUTE LIFECYCLE</p>
+        <h2>How a verifiable AI job settles on-chain.</h2>
+        <p class="section-sub">Select any stage to inspect the cryptographic guarantees and state-machine enforcement.</p>
+      </div>
+
+      <div class="flow-shell spotlight-card reveal">
+        <div class="flow-steps" id="flow-steps" role="tablist" aria-label="Protocol stages">
+          <button class="flow-step active" data-stage="0" role="tab" aria-selected="true">
+            <span class="flow-num">01</span>
+            <span class="flow-label">Agent Policy</span>
+          </button>
+          <button class="flow-step" data-stage="1" role="tab" aria-selected="false">
+            <span class="flow-num">02</span>
+            <span class="flow-label">BFT Finality</span>
+          </button>
+          <button class="flow-step" data-stage="2" role="tab" aria-selected="false">
+            <span class="flow-num">03</span>
+            <span class="flow-label">Blind VRF</span>
+          </button>
+          <button class="flow-step" data-stage="3" role="tab" aria-selected="false">
+            <span class="flow-num">04</span>
+            <span class="flow-label">E2E Privacy</span>
+          </button>
+          <button class="flow-step" data-stage="4" role="tab" aria-selected="false">
+            <span class="flow-num">05</span>
+            <span class="flow-label">Logit Merkle</span>
+          </button>
+          <button class="flow-step" data-stage="5" role="tab" aria-selected="false">
+            <span class="flow-num">06</span>
+            <span class="flow-label">Audit / BME</span>
+          </button>
+        </div>
+
+        <div class="flow-progress-bar" aria-hidden="true">
+          <div class="flow-progress-fill" id="flow-progress-fill"></div>
+        </div>
+
+        <div class="flow-detail" id="flow-detail" role="tabpanel">
+          <!-- Populated dynamically by app.js -->
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Native Agent Account Prompt-Injection Sandbox -->
+    <section id="agent-guard" class="section container">
+      <div class="section-head reveal">
+        <p class="eyebrow">INTERACTIVE L1 SANDBOX</p>
+        <h2>Try breaking a Native Agent Account.</h2>
+        <p class="section-sub">
+          Simulate a compromised AI agent key right in your browser &mdash; running the exact policy checks
+          from <code>crates/turing-state/src/executor.rs</code>.
+        </p>
+      </div>
+
+      <div class="sandbox-grid reveal">
+        <div class="sandbox-panel spotlight-card">
+          <div class="panel-top">
+            <div>
+              <span class="mono-tag">AGENT: trng1ab55...4e6f</span>
+              <h3>Delegated Policy Controls</h3>
+            </div>
+            <button id="agent-freeze-btn" class="freeze-btn" type="button">
+              <span class="status-led"></span>
+              <span id="agent-freeze-text">ACTIVE &mdash; Pull Kill-Switch</span>
+            </button>
+          </div>
+
+          <div class="control-group">
+            <label for="slider-per-tx">
+              <span>max_per_tx</span>
+              <strong id="val-per-tx">5.0 TRNG</strong>
+            </label>
+            <input id="slider-per-tx" type="range" min="1" max="15" step="0.5" value="5" />
+          </div>
+
+          <div class="control-group">
+            <label for="slider-window">
+              <span>max_per_window (50 blocks)</span>
+              <strong id="val-window">10.0 TRNG</strong>
+            </label>
+            <input id="slider-window" type="range" min="5" max="25" step="1" value="10" />
+          </div>
+
+          <div class="spend-meter">
+            <div class="spend-head">
+              <span>Current Window Spend</span>
+              <strong id="val-spent">0.0 / 10.0 TRNG</strong>
+            </div>
+            <div class="meter-track">
+              <div class="meter-fill" id="meter-fill"></div>
+            </div>
+            <div class="spend-sub">
+              <span>Escrow Balance: <strong id="val-escrow">25.0 TRNG</strong></span>
+              <span>Allowlisted: <code>vendor</code>, <code>qwen-2.5-32b-q4</code></span>
+            </div>
+          </div>
+
+          <div class="sandbox-actions">
+            <button class="act-btn ok" id="btn-legit" type="button">
+              &#x2713; Honest Inference Job (2.5 TRNG)
+            </button>
+            <button class="act-btn danger" id="btn-inject-amt" type="button">
+              &#x26A0; Prompt-Injection Drain (20 TRNG)
+            </button>
+            <button class="act-btn danger" id="btn-inject-addr" type="button">
+              &#x26A0; Send to Attacker (1 TRNG)
+            </button>
+            <button class="act-btn subtle" id="btn-reset-window" type="button">
+              &#x21BA; Advance Window / Reset
+            </button>
+          </div>
+        </div>
+
+        <div class="sandbox-log spotlight-card">
+          <div class="panel-top">
+            <h3>L1 State Machine Verdicts</h3>
+            <button class="mini-clear" id="btn-clear-log" type="button">Clear</button>
+          </div>
+          <div class="verdict-feed" id="verdict-feed" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Cryptoeconomics & 21M Hard Cap -->
+    <section id="economics" class="section container">
+      <div class="section-head reveal">
+        <p class="eyebrow">MATHEMATICAL SECURITY &amp; MONETARY POLICY</p>
+        <h2>Wash-compute and lazy cheating lose money by construction.</h2>
+        <p class="section-sub">
+          Adjust attacker stake, audit probability, and slashing multiplier below to verify the exact
+          expected-value equations enforced in <code>crates/turing-economics</code>.
+        </p>
+      </div>
+
+      <div class="econ-grid reveal">
+        <div class="econ-controls spotlight-card">
+          <div class="control-group">
+            <label for="slider-alpha">
+              <span>Attacker GPU Stake Share (&alpha;)</span>
+              <strong id="val-alpha">49%</strong>
+            </label>
+            <input id="slider-alpha" type="range" min="1" max="100" step="1" value="49" />
+          </div>
+
+          <div class="control-group">
+            <label for="slider-audit">
+              <span>Random VRF Audit Rate (p)</span>
+              <strong id="val-audit">10%</strong>
+            </label>
+            <input id="slider-audit" type="range" min="5" max="50" step="1" value="10" />
+          </div>
+
+          <div class="control-group">
+            <label for="slider-slash">
+              <span>Collateral Slash Multiplier (k)</span>
+              <strong id="val-slash">50&times;</strong>
+            </label>
+            <input id="slider-slash" type="range" min="25" max="100" step="5" value="50" />
+          </div>
+
+          <div class="ev-cards">
+            <div class="ev-card">
+              <span class="ev-label">Wash-Compute EV (s = 0.80)</span>
+              <strong class="ev-val negative" id="ev-wash">-0.608&times; B</strong>
+              <span class="ev-formula">E = (0.80&alpha; &minus; 1) &middot; B</span>
+              <span class="ev-badge safe" id="badge-wash">UNPROFITABLE</span>
+            </div>
+            <div class="ev-card">
+              <span class="ev-label">Lazy Cheat EV (50% burn / 50% bounty)</span>
+              <strong class="ev-val negative" id="ev-cheat">-4.00&times; J</strong>
+              <span class="ev-formula">E = (1 &minus; p &middot; k) &middot; J</span>
+              <span class="ev-badge safe" id="badge-cheat">UNPROFITABLE</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="econ-chart spotlight-card">
+          <div class="chart-head">
+            <div>
+              <span class="mono-tag">GEOMETRIC HALVING CEILING</span>
+              <h3>21,000,000 TRNG Supply Cap</h3>
+            </div>
+            <span class="chip">E<sub>e</sub> = 21M / 2<sup>e+1</sup></span>
+          </div>
+
+          <svg class="supply-svg" id="supply-svg" viewBox="0 0 560 240" role="img" aria-label="21M TRNG geometric halving supply cap curve">
+            <defs>
+              <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#3ef2b2" stop-opacity="0.32" />
+                <stop offset="100%" stop-color="#3ef2b2" stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
+            <!-- Gridlines -->
+            <g class="svg-grid">
+              <line x1="48" y1="28" x2="536" y2="28" stroke-dasharray="4 4" />
+              <line x1="48" y1="80" x2="536" y2="80" stroke-dasharray="4 4" />
+              <line x1="48" y1="132" x2="536" y2="132" stroke-dasharray="4 4" />
+              <line x1="48" y1="184" x2="536" y2="184" />
+            </g>
+            <!-- Y Labels -->
+            <g class="svg-labels">
+              <text x="40" y="32" text-anchor="end">21M</text>
+              <text x="40" y="84" text-anchor="end">14M</text>
+              <text x="40" y="136" text-anchor="end">7M</text>
+              <text x="40" y="188" text-anchor="end">0</text>
+              <text x="48" y="206">E0</text>
+              <text x="170" y="206">E2</text>
+              <text x="292" y="206">E4</text>
+              <text x="414" y="206">E6</text>
+              <text x="536" y="206" text-anchor="end">E8+</text>
+            </g>
+            <!-- Hard cap line -->
+            <line x1="48" y1="28" x2="536" y2="28" class="cap-line" />
+            <!-- Cumulative area & curve -->
+            <path id="supply-area" fill="url(#areaGrad)" d="" />
+            <path id="supply-line" fill="none" stroke="#3ef2b2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="" />
+            <!-- Net burn curve (illustrative equilibrium) -->
+            <path id="burn-line" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 4" d="" />
+            <g class="svg-legend">
+              <rect x="332" y="152" width="12" height="3" rx="1.5" fill="#3ef2b2" />
+              <text x="350" y="157">Max Cumulative Mint</text>
+              <rect x="332" y="168" width="12" height="3" rx="1.5" fill="#38bdf8" />
+              <text x="350" y="173">Circulating (BME Burn)</text>
+            </g>
+          </svg>
+          <p class="chart-note">
+            Hard-cap headroom is checked on every mint in <code>calculate_job_settlement()</code>.
+            Cumulative epoch allowance strictly converges to <strong>21,000,000.000000000 TRNG</strong> and never overflows.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8-Crate Rust Workspace Explorer & Genesis Models -->
+    <section id="crates" class="section container">
+      <div class="section-head reveal">
+        <p class="eyebrow">MODULAR RUST ARCHITECTURE</p>
+        <h2>Eight audited-dependency crates. Zero stubs.</h2>
+        <p class="section-sub">Click any crate to inspect its exact role, cryptographic stack, and source link.</p>
+      </div>
+
+      <div class="crates-shell spotlight-card reveal">
+        <div class="crate-tabs" id="crate-tabs" role="tablist"></div>
+        <div class="crate-view" id="crate-view" role="tabpanel"></div>
+      </div>
+
+      <div class="models-block reveal">
+        <div class="models-head">
+          <p class="eyebrow">GENESIS DETERMINISTIC MODEL CATALOG</p>
+          <h3>Standardized open-weight models pinned at Block 0</h3>
+        </div>
+        <div class="models-grid">
+          <article class="model-card spotlight-card">
+            <div class="model-top">
+              <span class="model-dot"></span>
+              <span class="model-units">40 units</span>
+            </div>
+            <h4>llama-3.3-70b-q4</h4>
+            <p>Flagship reasoning &amp; agent planning container. Fixed seed <code>20261230</code>, greedy <code>temp = 0.0</code>.</p>
+          </article>
+          <article class="model-card spotlight-card">
+            <div class="model-top">
+              <span class="model-dot cyan"></span>
+              <span class="model-units">25 units</span>
+            </div>
+            <h4>deepseek-r1-32b-q4</h4>
+            <p>Verifiable chain-of-thought reasoning with step-level quantized logit Merkle root proofs.</p>
+          </article>
+          <article class="model-card spotlight-card">
+            <div class="model-top">
+              <span class="model-dot violet"></span>
+              <span class="model-units">20 units</span>
+            </div>
+            <h4>qwen-2.5-32b-q4</h4>
+            <p>High-throughput tool calling &amp; structured JSON inference with pinned container digest.</p>
+          </article>
+          <article class="model-card spotlight-card">
+            <div class="model-top">
+              <span class="model-dot amber"></span>
+              <span class="model-units">5 units</span>
+            </div>
+            <h4>bge-large-en-v1.5</h4>
+            <p>Deterministic vector embeddings runtime for verifiable RAG and autonomous agent memory.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Blood Effect-Typed WASM SDK Showcase -->
+    <section id="blood-sdk" class="section container">
+      <div class="section-head reveal">
+        <p class="eyebrow">BLOOD &times; WASMTIME</p>
+        <h2>Contracts that declare every side effect upfront.</h2>
+        <p class="section-sub">
+          Consensus and money stay in memory-safe Rust, while Blood serves as the flagship effect-typed
+          contract language targeting <code>turing-vm</code>&rsquo;s sandboxed <code>turing_effects</code> host ABI.
+        </p>
+      </div>
+
+      <div class="code-shell spotlight-card reveal">
+        <div class="code-toolbar">
+          <div class="code-tabs" id="blood-tabs">
+            <button class="code-tab active" data-file="escrow" type="button">agent_escrow.blood</button>
+            <button class="code-tab" data-file="bounty" type="button">compute_bounty.blood</button>
+            <button class="code-tab" data-file="effects" type="button">turing_effects.blood</button>
+          </div>
+          <span class="code-pill">wasmtime &middot; 16 MiB cap</span>
+        </div>
+        <pre class="code-pre"><code id="blood-code"></code></pre>
+        <div class="code-note">
+          <strong>Honest status:</strong> Blood is currently pre-alpha upstream without a 1.0 audit.
+          All consensus, cryptography, balances, and Native Agent Account enforcement run strictly in Rust.
+        </div>
+      </div>
+    </section>
+
+    <!-- Genesis Block 0, Bicameral Governance & Quickstart -->
+    <section id="genesis" class="section container">
+      <div class="genesis-grid">
+        <div class="genesis-panel spotlight-card reveal">
+          <p class="eyebrow">BLOCK 0 &mdash; BITCOIN-INSPIRED FAIR LAUNCH</p>
+          <h2>Zero insiders. Verifiable from day one.</h2>
+          <blockquote class="genesis-quote">
+            &ldquo;Turing Chain Genesis &mdash; 2026-12-30 &mdash; Verifiable Useful Compute &amp; Autonomous Agent Money (turingchain.org)&rdquo;
+          </blockquote>
+          <dl class="genesis-kv">
+            <div><dt>Genesis Hash</dt><dd><code>1ea1190861133124eb115f2ec6192285...</code></dd></div>
+            <div><dt>Initial Supply</dt><dd><code>0.000000000 TRNG</code></dd></div>
+            <div><dt>VC / Team / Pre-Mine</dt><dd><code>0% / 0% / 0%</code></dd></div>
+            <div><dt>Bootstrap Mechanism</dt><dd>Permissionless Proof-of-Useful-Compute</dd></div>
+          </dl>
+        </div>
+
+        <div class="gov-panel spotlight-card reveal" data-delay="100">
+          <p class="eyebrow">BICAMERAL GOVERNANCE</p>
+          <h2>No whales alone. No GPU cartels alone.</h2>
+          <p class="muted">
+            Core monetary rules (<code>MAX_SUPPLY_OPS</code>, anti-wash ceilings, burn formula) are
+            <strong>immutable by Rust type</strong> &mdash; no proposal variant can print unbacked coins.
+            Operational updates require dual approval + timelock:
+          </p>
+          <div class="chambers">
+            <div class="chamber">
+              <strong>Chamber 1: Token Stakers</strong>
+              <span>&ge; 50% quorum &amp; &gt; 50% YES</span>
+            </div>
+            <div class="chamber-plus">+</div>
+            <div class="chamber">
+              <strong>Chamber 2: Active GPU Workers</strong>
+              <span>&ge; 50% quorum &amp; &gt; 50% YES</span>
+            </div>
+          </div>
+          <div class="chip-row">
+            <span class="chip">RegisterModel</span>
+            <span class="chip">DeprecateModel</span>
+            <span class="chip">UpdateAuditRateBps</span>
+            <span class="chip">UpdateFeeBurnFloor</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Copyable Quickstart -->
+      <div class="quickstart spotlight-card reveal">
+        <div class="qs-head">
+          <div>
+            <p class="eyebrow">RUN IT LOCALLY IN 60 SECONDS</p>
+            <h3>Verify every test, invariant, and live demo yourself.</h3>
+          </div>
+          <a class="btn secondary" href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">Clone Repository</a>
+        </div>
+
+        <div class="qs-list">
+          <div class="qs-row">
+            <code>cargo test --workspace</code>
+            <button class="copy-btn" data-copy="cargo test --workspace" type="button">Copy</button>
+          </div>
+          <div class="qs-row">
+            <code>cargo run --bin turing-cli -- demo-e2e</code>
+            <button class="copy-btn" data-copy="cargo run --bin turing-cli -- demo-e2e" type="button">Copy</button>
+          </div>
+          <div class="qs-row">
+            <code>cargo run --bin turingd -- --listen 127.0.0.1:8545</code>
+            <button class="copy-btn" data-copy="cargo run --bin turingd -- --listen 127.0.0.1:8545" type="button">Copy</button>
+          </div>
+          <div class="qs-row">
+            <code>python3 sim/turing_econ_sim.py --verify</code>
+            <button class="copy-btn" data-copy="python3 sim/turing_econ_sim.py --verify" type="button">Copy</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Transparent Roadmap -->
+    <section id="roadmap" class="section container">
+      <div class="section-head reveal">
+        <p class="eyebrow">ROADMAP TO MAINNET</p>
+        <h2>Honest milestones from v0.1 reference node to Genesis Mainnet.</h2>
+      </div>
+
+      <div class="roadmap-grid">
+        <article class="road-card active spotlight-card reveal">
+          <span class="road-phase">PHASE 0 &middot; LIVE NOW</span>
+          <h3>v0.1 Reference Implementation</h3>
+          <p>All 8 Rust crates, 19 passing tests, zero Clippy warnings, live 4-node BFT devnet API, Blood WASM ABI, Whitepaper, and Python attack simulator.</p>
+        </article>
+        <article class="road-card spotlight-card reveal" data-delay="80">
+          <span class="road-phase">PHASE 1 &middot; NEXT</span>
+          <h3>Public P2P Testnet &amp; Explorer</h3>
+          <p>libp2p gossip transport, persistent authenticated DB, expanded fair-launch bootstrap float curve, and live web block explorer &amp; agent wallet UI.</p>
+        </article>
+        <article class="road-card spotlight-card reveal" data-delay="140">
+          <span class="road-phase">PHASE 2 &middot; HARDENING</span>
+          <h3>ECVRF, TEE Quotes &amp; Audits</h3>
+          <p>RFC 9381 <code>ECVRF-EDWARDS25519-SHA512-ELL2</code> upgrade, NVIDIA H100/B200 CC &amp; Intel TDX attestation validation, and independent security audits.</p>
+        </article>
+        <article class="road-card spotlight-card reveal" data-delay="200">
+          <span class="road-phase">PHASE 3 &middot; LAUNCH</span>
+          <h3>Incentivized Race &amp; Mainnet</h3>
+          <p>60-day open Incentivized Compute Testnet validating real open-weight LLM inference, followed by permissionless zero-premine Genesis Mainnet.</p>
+        </article>
+      </div>
     </section>
   </main>
 
-  <footer>
-    <span>turingchain.org &middot; Dual-licensed MIT / Apache-2.0</span>
-    <a href="https://github.com/amrsekilly/turing-chain">github.com/amrsekilly/turing-chain</a>
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-text">TURING CHAIN</span>
+        <span class="brand-ticker">TRNG</span>
+        <p>Fair-launch open-source protocol &middot; Dual-licensed MIT / Apache-2.0</p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/amrsekilly/turing-chain" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/amrsekilly/turing-chain/blob/main/WHITEPAPER.md" target="_blank" rel="noopener">Whitepaper</a>
+        <a href="https://github.com/amrsekilly/turing-chain/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/amrsekilly/turing-chain/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a>
+      </div>
+    </div>
+    <div class="container footer-disclaimer">
+      v0.1.0 is an experimental, open-source reference implementation for peer review and testnet evolution. It has not undergone third-party mainnet security audits yet.
+    </div>
   </footer>
+
+  <script src="app.js" defer></script>
 </body>
 </html>
